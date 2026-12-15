@@ -1,0 +1,42 @@
+name: Verify RangeWater Gradle 8.14.9
+on:
+  push:
+    branches: ["codex/verify-range-8149-20261215"]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 143edbc0fa4b43fedb92d14fe7a024060f7b9877
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Verify checkout and Gradle distribution
+        run: |
+          test "$(git rev-parse HEAD)" = "143edbc0fa4b43fedb92d14fe7a024060f7b9877"
+          ./gradlew --version | grep -F 'Gradle 8.14.9'
+      - name: Run JVM tests and build debug APK and unsigned bundle
+        run: ./gradlew testDebugUnitTest assembleDebug bundleRelease --stacktrace
+      - name: Enable KVM for Android Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run Room Instrumentation Tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          script: ./gradlew connectedDebugAndroidTest --stacktrace
