@@ -1,0 +1,131 @@
+================================================================================
+RANGEWATER MAINTENANCE PROPOSAL — PLAY DEX OPTIMIZATION
+================================================================================
+Record-ID: RW-MAINT-PLAY-DEX-20261221
+Project: RangeWater
+Title: Preserve accepted production functionality while meeting Play code optimization
+Revision: 1
+State: PROPOSED — REVIEW REQUIRED; NO RELEASE AUTHORITY
+Authority: Michael (project owner)
+Recorded-By: Ash
+Recorded-At: 2026-12-21 America/New_York
+Source-Type: Owner-requested maintenance; Play Console and repository evidence
+Source-Reference: December 21 mobile development maintenance conversation
+Repository: voidwalker-sagewire/rangewater-android
+Branch: codex/rw-play-optimization-proposal-20261221
+Commit: proposal commit identified by PR; no application implementation yet
+Predecessor: RW-FK-TR-012 (production 1.2.0); RW-TX-017-MPO corrective candidate
+Successor: UNKNOWN
+Conflict-Status: OPEN — Play code 22 active on internal track; source record still says internal release not authorized
+Human-Decision-Needed: Select safe development/release lane and ratify scoped work; confirm code 22 device/data status before any distribution changes.
+
+BLOCK 1 — FACTS AND DEADLINE
+- Production RangeWater 1.2.0 (code 20), accepted source
+  b28ed7c20364f972c9d7282204a935b63cb79d96; continuity tip 70f84e9e5857a1dd2fd640c1ee2b3bbf31cc0bd3.
+  Code-only source is identical at the continuity tip; subsequent changes are documentation.
+  Production app: Room schema 8; archives write format 3, accept formats 1–3.
+- Published code 20 has 22.9 MB uncompressed DEX and 0% reported obfuscation.
+  Play: https://play.google.com/console/u/1/developers/8475990754741731231/app/4974262627382598568/app-bundle-explorer?artifactId=4860234997338630691
+- Highest consumed Play code: 22 (1.3.1). Play lists it as ACTIVE internal testing,
+  23.4 MB DEX, 16 KB page compatibility. It is not the public code 20 release.
+  Play: https://play.google.com/console/u/1/developers/8475990754741731231/app/4974262627382598568/app-bundle-explorer?artifactId=4860236641731333083
+  Internal release: https://play.google.com/console/u/1/developers/8475990754741731231/app/4974262627382598568/tracks/4701692647829131871/releases/6/details
+- RW-TX-017-MPO corrective source 94aa8bf2c7d35f7f3bb888ac2012cc7f4ec21557,
+  tip 33226536abf89c92b280202a9616f77dab0e84be; 91 JVM tests and Room tests passed
+  in run 37085749926. Room schema 9; archive format 4. Physical acceptance pending
+  according to the repository, after earlier topology defect and forage-region question.
+  Do not infer acceptance or authority from its Play track status.
+- main 8e71c2e19b271f4d7ec92f874fc178e3133fc3e3 is older schema/functionality,
+  version 1.0.1 code 18, with security/CI changes. Do not use main as release baseline.
+- Beginning February 15, 2027, Play may restrict visibility/publishing for apps
+  at the applicable DEX size boundary (10 MB uncompressed) and below 25% on a
+  measured optimization, obfuscation or shrinking metric.
+  https://support.google.com/googleplay/android-developer/answer/18852573?hl=en
+  https://developer.android.com/google/play/vitals/code-optimization
+- AGP 8.10.1 is affected by R8 statistics overflow; patched release needed.
+  AGP 8.13.2 (R8 8.13.19) works with Gradle 8.13+ and JDK 17.
+  https://developer.android.com/build/releases/agp-8-13-0-release-notes
+
+BLOCK 2 — SCOPE PROPOSED
+A. Prepare a release-only optimization candidate from accepted production line
+   (1.2.1, proposed unused code 23, confirm again before upload), using existing
+   schema 8/archive 3, minSDK 24, target/compile SDK 36, same application ID,
+   signing paths and existing public functionality. Isolated PR against
+   codex/rw-tx-016-pmp. Build/test only; no download to an existing code 22 device.
+B. Alternatively finish physical acceptance of code 22's schema 9/format 4 feature
+   line first, resolve any remaining field defects, then optimize that line.
+   This is the forward-compatible route if the owner needs continued code 22 data.
+   No new feature or product approval is implied.
+Recommend parallel isolated investigation of A for production code 20 users,
+but STOP before selecting a distribution lane. A higher code with older Room
+schema cannot open a schema 9 database without a downgrade migration, and archive
+format 4 is not readable by format 3. Never clear, downgrade, uninstall, overwrite,
+or discard the owner's data in order to pass a release test. A higher production
+code may reach eligible internal testers. Resolve via a verified forward-compatible
+release strategy or confirmed preserved/retired test data before any Play upload or
+promotion. Do not publish both tracks blindly. Confirm actual installed version
+and preservation needs with Michael. Keep code 20 and 22 tracks unchanged.
+
+BLOCK 3 — CONCRETE BUILD CHANGES TO PREPARE AFTER RATIFICATION
+- Root Android plugin 8.10.1 -> 8.13.2; keep Kotlin 2.0.21, Compose,
+  KSP and application dependencies unchanged initially.
+- Reuse main security-patched Gradle 8.14.9 distribution and verified SHA-256
+  a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff
+  (PR #7). Use ubuntu-24.04 for both Android build workflow jobs, preserving
+  triggers, credentials, test commands and certificate verification. Separate
+  PR candidate verification uses unsigned artifacts and no signing secrets.
+- Release only: isMinifyEnabled = true; isShrinkResources = true;
+  proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"),
+    "proguard-rules.pro"). Keep debug/field behavior unchanged.
+- Gson serializes raw field names in RangeWaterArchiveCodec. Preserve exact
+  archive DTO names, fields, generic signatures and enum literal names under
+  full-mode R8; use narrowly scoped class rules, not whole-package keep.
+  Format 3 DTO graph: RangeWaterBackupData, RangeWaterBackupManifest,
+  BackupRecordCounts, WaterPointEntity, PastureEntity, FenceJunctionEntity,
+  PastureVertexEntity, WaterPastureAssignmentEntity, GateEntity, HerdEntity,
+  CattleMovementEntity, GrazingCircuitEntity, GrazingCircuitPastureEntity,
+  GrazingCircuitPastureRoleEntity, HerdGrazingCircuitAssignmentEntity,
+  PastureForageObservationEntity, PaddockSplitPlanEntity and
+  ui.map.DisplayPreferences. Retain fields and existing no-argument constructor
+  where applicable. Preserve Signature/InnerClasses/EnclosingMethod and existing
+  consumer rules. Persisted enums: WaterSourceType, CountUnit, StockClass,
+  HerdLocationKind, MovementStatus, SeasonalPastureRole, ForageStandType,
+  ForageStandCondition, ForageCalibrationSource, WaterCoverageMode,
+  SpatialCoverageScope. The last two also back SharedPreferences .name strings.
+  For lane B extend to schema 9 / archive 4 DTOs and enums after re-audit.
+- Verify Room generated implementation and MapLibre library/JNI consumer keep
+  rules in resolved artifacts and mapping. Resolve missing classes precisely,
+  never disable minification wholesale or indiscriminately suppress missing classes.
+- Preserve signing certificate checks; produce a SHA-256, DEX byte count,
+  R8 marker/metadata and mapping artifact for every candidate AAB. Use official
+  android analyze if it remains at or above 10 MB and require all measured
+  metrics at least 25%; verify Play's own processed metrics on the tested bundle.
+
+BLOCK 4 — ACCEPTANCE GATES
+1. Review proposed source/branch and actual version code; exact CI head.
+2. Existing imagery gateway, JVM tests and real Room instrumentation;
+   optimized unsigned AAB and mapping/DEX evidence. Add regression covering
+   literal JSON field names and historical format 1/2/3 archives, plus format 4
+   for lane B. Test minimized release behavior itself, not merely unminified debug.
+3. In isolated emulator/test data, verify DB opens without missing Room implementation;
+   exercise backup/export/restore, existing preferences, numeric geometry and enum
+   literal compatibility. Compare actual archived records and counts before/after.
+4. Only after device/schema safety resolved: signed bundle, verified certificate,
+   manifest, metadata and Play internal distribution with explicit owner authority.
+   Test upgrade in place on appropriate device with verified backup first, maps
+   including imagery/offline, acreage, gates, water, herds, movements, split fences,
+   save/reopen and compare records. Do not uninstall a working ranch device.
+5. Confirm Play metrics, 16 KB compatibility, Android 16+ runtime/bitmap profiling
+   separately. Code optimization does not prove daily P90 memory compliance.
+6. Owner field acceptance and production promotion authorization for exact artifact.
+
+Exclusions: new functionality, changing application ID, keys, database or archive
+format in production lane A, destructive migration, deploying Worker changes,
+changing Play tracks or declaring Field Accepted. No existing authority record
+is superseded by this proposed workorder.
+Evidence: primary links and exact source refs above; read-only repository and
+Play observations Dec 21. No implementation, CI, or release has been attempted
+for this proposed RangeWater optimization yet.
+================================================================================
+END — RW-MAINT-PLAY-DEX-20261221 REV 1 — PROPOSED
+================================================================================
