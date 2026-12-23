@@ -65,12 +65,23 @@ android {
         null
     }
 
+    // Exercise the optimized release with an emulator-only debug key. Never use
+    // this flag with the real field or Play keystores.
+    val verifyOptimizedRelease = providers.gradleProperty("rangeWaterVerifyOptimizedRelease")
+        .map(String::toBoolean).orElse(false).get()
+    if (verifyOptimizedRelease) {
+        check(!fieldSigningConfigured && !playUploadSigningConfigured) {
+            "Optimized emulator verification cannot use distribution keys"
+        }
+        testBuildType = "release"
+    }
+
     defaultConfig {
         applicationId = "com.sagewire.rangewater"
         minSdk = 24
         targetSdk = 36
-        versionCode = 20
-        versionName = "1.2.0"
+        versionCode = 23
+        versionName = "1.2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -94,8 +105,14 @@ android {
             fieldSigningConfig?.let { signingConfig = it }
         }
         getByName("release") {
-            isMinifyEnabled = false
-            playUploadSigningConfig?.let { signingConfig = it }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (verifyOptimizedRelease) {
+                signingConfig = signingConfigs.getByName("debug")
+            } else {
+                playUploadSigningConfig?.let { signingConfig = it }
+            }
         }
     }
 }

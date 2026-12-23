@@ -13,7 +13,7 @@ on:
 
 jobs:
   imagery-gateway-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout Repository
@@ -35,7 +35,7 @@ jobs:
         run: npm test
 
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       RANGEWATER_FIELD_KEYSTORE_BASE64: ${{ secrets.RANGEWATER_FIELD_KEYSTORE_BASE64 }}
       RANGEWATER_FIELD_STORE_PASSWORD: ${{ secrets.RANGEWATER_FIELD_STORE_PASSWORD }}
@@ -129,13 +129,13 @@ jobs:
           test "$actual_fingerprint" = "$RANGEWATER_FIELD_CERT_SHA256"
           mkdir -p app/build/outputs/field
           cp app/build/outputs/apk/debug/app-debug.apk \
-            app/build/outputs/field/RangeWater-1.2.0-field.apk
+            app/build/outputs/field/RangeWater-1.2.1-field.apk
 
       - name: Upload Stable Field APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: RangeWater-Field-APK
-          path: app/build/outputs/field/RangeWater-1.2.0-field.apk
+          path: app/build/outputs/field/RangeWater-1.2.1-field.apk
           retention-days: 30
 
       - name: Prepare Google Play Upload Key
@@ -184,11 +184,27 @@ jobs:
           echo "Signed AAB certificate SHA-256: $actual_fingerprint"
           test "$actual_fingerprint" = "$RANGEWATER_PLAY_UPLOAD_CERT_SHA256"
           mkdir -p app/build/outputs/play
-          cp "$bundle_path" app/build/outputs/play/RangeWater-1.2.0-play-upload.aab
+          cp "$bundle_path" app/build/outputs/play/RangeWater-1.2.1-play-upload.aab
+
+      - name: Verify optimized Play bundle and retain mapping
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/build/outputs/optimization
+          python3 scripts/check_release_bundle.py app/build/outputs/bundle/release/app-release.aab app/build/outputs/mapping/release/mapping.txt app/build/outputs/optimization
+      - name: Upload release mapping and optimization evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: RangeWater-Play-Optimization-Evidence
+          path: |
+            app/build/outputs/mapping/release/mapping.txt
+            app/build/outputs/optimization/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload Signed Play Bundle Artifact
         uses: actions/upload-artifact@v4
         with:
           name: RangeWater-Play-AAB
-          path: app/build/outputs/play/RangeWater-1.2.0-play-upload.aab
+          path: app/build/outputs/play/RangeWater-1.2.1-play-upload.aab
           retention-days: 30
