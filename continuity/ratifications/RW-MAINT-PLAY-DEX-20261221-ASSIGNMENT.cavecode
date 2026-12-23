@@ -1,0 +1,40 @@
+================================================================================
+RANGEWATER MAINTENANCE — SCOPED IMPLEMENTATION AUTHORITY / ASSIGNMENT
+================================================================================
+Record-ID: RW-MAINT-PLAY-DEX-20261221-ASSIGNMENT
+Project: RangeWater
+Title: Isolated optimization of accepted public 1.2.0 Android baseline
+Revision: 1
+State: ASSIGNED — DEVELOPMENT AND AUTOMATED VERIFICATION ONLY
+Authority: Michael (project owner)
+Recorded-By: Ash
+Recorded-At: 2026-12-23 America/New_York
+Source-Type: Explicit owner instruction in maintenance conversation
+Source-Reference: "All right, let's start RangeWater's optimization."
+Repository: voidwalker-sagewire/rangewater-android
+Branch: codex/rw-play-optimization-proposal-20261221
+Commit: e53e1ef7ee8abeda4a17ea1ff9fd5522178c6755 (proposal baseline)
+Predecessor: RW-MAINT-PLAY-DEX-20261221 Revision 1
+Successor: UNKNOWN
+Conflict-Status: OPEN for distribution; code 22 internal and schema 9 test data unresolved
+Human-Decision-Needed: Before distribution, resolve schema 9 / format 4 data, confirm device version and safe release lane. No distribution authority granted.
+
+Scope: The owner's instruction authorizes starting the already presented optimization
+work. Assign Ash to prepare and test the isolated accepted-production lane A in
+draft PR #9, without selecting or ratifying a distribution lane. Use code 20 source
+b28ed7c20364f972c9d7282204a935b63cb79d96 plus unchanged source at continuity tip
+70f84e9e5857a1dd2fd640c1ee2b3bbf31cc0bd3. Candidate 1.2.1/code 23 is provisional.
+Preserve schema 8, archive format 3, application ID, Android support, existing features,
+and signing configuration. Apply scoped toolchain/security changes, R8 and resource
+shrinking, DTO/enum retention, and regression plus artifact verification.
+
+Exclusions: No production or internal track changes, no persistent signing key use in
+candidate verification, no data clearing/uninstall, no code 22 acceptance claim,
+no feature/schema changes, no production promotion. The product and release authority
+records for code 20 remain intact. Owner authority is limited to commencing the
+proposed maintenance and does not resolve the open distribution conflict.
+
+Evidence: Owner statement above; draft PR #9; Dec 21 Play observations recorded in the
+proposal; Dec 23 branch compare confirms the proposal is exactly one documentation
+commit ahead of the accepted production continuity tip.
+================================================================================
