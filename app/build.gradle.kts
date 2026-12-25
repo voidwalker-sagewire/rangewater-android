@@ -81,6 +81,7 @@ android {
     sourceSets.getByName("androidTest").java.srcDir("src/archiveVerification/java")
     if (verifyOptimizedRelease) {
         sourceSets.getByName("release").java.srcDir("src/archiveVerification/java")
+        sourceSets.getByName("release").java.srcDir("src/optimizationVerification/java")
         sourceSets.getByName("release").manifest.srcFile("src/optimizationVerification/AndroidManifest.xml")
     }
 

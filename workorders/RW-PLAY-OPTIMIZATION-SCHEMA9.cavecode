@@ -27,3 +27,13 @@ physical upgrade/backup/restore and topology retest evidence. Record the existin
 forage-region product concern separately; do not silently clear it.
 No signing, internal upload, production promotion or publication in this workorder.
 ================================================================================
+
+2026-12-25 — CI follow-up
+Run 51719395391 completed: imagery gateway, JVM/unsigned AAB and all 56 debug
+instrumentation tests passed; ordinary optimized APK launched. AAB DEX 3,393,784
+bytes. In-package optimized verification initialized but AndroidJUnit4 reflective
+constructor discovery failed before any of the 13 archive/migration fixtures ran.
+Replace reflective runner dispatch with a verification-only Android Instrumentation
+entry point that directly invokes every shared fixture with setup/cleanup. Check
+all 13 identities and results. Normal release sources/settings are unchanged.
+Retry verification; no release authorization or field acceptance is inferred.
