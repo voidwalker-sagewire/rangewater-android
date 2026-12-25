@@ -1,0 +1,186 @@
+# Candidate-only verification. No field/Play keystores and no deployment.
+name: RangeWater Schema 9 Play Optimization Verification
+
+on:
+  push:
+    branches: ["codex/rw-play-optimization-schema9-20261224"]
+
+permissions:
+  contents: read
+
+jobs:
+  imagery-gateway:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: imagery-gateway/package-lock.json
+      - run: npm ci
+        working-directory: imagery-gateway
+      - run: npm test
+        working-directory: imagery-gateway
+
+  unsigned-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x ./gradlew
+      - name: JVM tests and debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
+      - name: Compile unsigned optimized release
+        run: ./gradlew bundleRelease --stacktrace
+      - name: Verify unsigned bundle and optimization evidence
+        run: |
+          set -euo pipefail
+          python3 scripts/check_release_bundle.py app/build/outputs/bundle/release/app-release.aab app/build/outputs/mapping/release/mapping.txt app/build/outputs/optimization
+          if grep -E '^com\.sagewire\.rangewater\.(data\.(BackupDaoTest|DatabaseMigrationTest|Schema(Six|Seven|Eight)TestDatabase)|verification\.OptimizedArchiveInstrumentation) ->' app/build/outputs/mapping/release/mapping.txt; then exit 1; fi
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile("app/build/outputs/bundle/release/app-release.aab") as bundle:
+              assert not any(name.startswith("META-INF/") and name.upper().endswith((".RSA", ".DSA", ".EC", ".SF")) for name in bundle.namelist()), "Unexpected signing data"
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RangeWater-1.3.2-code24-schema9-UNSIGNED
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RangeWater-Optimization-Evidence
+          path: |
+            app/build/outputs/mapping/release/mapping.txt
+            app/build/outputs/optimization/
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: error
+          retention-days: 30
+
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x ./gradlew
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Full debug instrumentation
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          script: ./gradlew connectedDebugAndroidTest --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RangeWater-Debug-Emulator-Test-Results
+          path: |
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Independent runner: the ordinary optimized app is launched first. Archive and
+  # Room fixtures are then run in a different, self-instrumenting package so
+  # R8 can optimize test and target calls together rather than link two APK ABIs.
+  optimized-release-emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x ./gradlew
+      - name: Prepare ordinary optimized APK for standalone launch
+        run: |
+          ./gradlew -PrangeWaterSmokeOptimizedRelease=true assembleRelease --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/rangewater-release-smoke.apk"
+      - name: Ensure direct runner covers every shared archive and migration fixture
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          shared = Path("app/src/archiveVerification/java/com/sagewire/rangewater/data")
+          runner = Path("app/src/optimizationVerification/java/com/sagewire/rangewater/verification/OptimizedArchiveInstrumentation.kt").read_text()
+          total = 0
+          for name, method in (("BackupDaoTest", "backup"), ("DatabaseMigrationTest", "migration")):
+              tests = re.findall(r'@Test\s+fun\s+(\w+)\(', (shared / (name + ".kt")).read_text())
+              calls = re.findall(r'\b' + method + r'\("(\w+)"\) \{ it\.(\w+)\(\) \}', runner)
+              assert len(tests) == len(set(tests)) and len(calls) == len(tests)
+              assert all(a == b for a, b in calls) and {a for a, _ in calls} == set(tests), (name, tests, calls)
+              total += len(tests)
+          assert total == 13
+          print("Direct runner accounts for all 13 shared tests")
+          PY
+      - name: Compile isolated self-instrumenting optimized APK
+        run: |
+          ./gradlew -PrangeWaterVerifyOptimizedRelease=true assembleRelease --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/rangewater-verification.apk"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify ordinary launch and optimized archive/migration tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          force-avd-creation: true
+          disable-animations: true
+          script: |
+            timeout --kill-after=30s 3m bash scripts/smoke_optimized_release.sh "$RUNNER_TEMP/rangewater-release-smoke.apk" app/build/outputs/optimization-smoke/standalone
+            adb uninstall com.sagewire.rangewater
+            timeout --kill-after=30s 15m bash scripts/run_optimized_archive_verification.sh "$RUNNER_TEMP/rangewater-verification.apk" app/build/outputs/optimization-smoke/verification
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RangeWater-Optimized-Emulator-Test-Results
+          path: app/build/outputs/optimization-smoke/
+          if-no-files-found: warn
+          retention-days: 30
+
+  exact-release-dex-match:
+    runs-on: ubuntu-24.04
+    needs: [unsigned-build, optimized-release-emulator]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: RangeWater-Optimization-Evidence
+          path: evidence/bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: RangeWater-Optimized-Emulator-Test-Results
+          path: evidence/emulator
+      - name: Confirm ordinary launched APK contains the exact unsigned bundle DEX
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          bundle = list(Path("evidence/bundle").rglob("bundle-report.json"))
+          smoke = list(Path("evidence/emulator").rglob("tested-apk-dex-sha256.json"))
+          assert len(bundle) == 1 and len(smoke) == 1
+          expected = {Path(k).name: v for k, v in json.loads(bundle[0].read_text())["dex_sha256"].items()}
+          actual = json.loads(smoke[0].read_text())
+          assert expected and actual == expected, (expected, actual)
+          print("Ordinary launched APK DEX matches unsigned release bundle:", actual)
+          PY

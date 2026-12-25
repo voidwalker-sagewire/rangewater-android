@@ -1,0 +1,39 @@
+================================================================================
+RANGEWATER PLAY OPTIMIZATION — SCHEMA 9 FORWARD CANDIDATE
+Prepared 2026-12-24 Eastern | PROPOSED — verification pending
+================================================================================
+Owner observation: Michael reports installed version 1.3.1 on 2026-12-24.
+This records installed version only, not field acceptance or release authorization.
+The code 22 source is 94aa8bf2c7d35f7f3bb888ac2012cc7f4ec21557; base
+33226536abf89c92b280202a9616f77dab0e84be is its documentation-only successor.
+Play readback December 21: production code 20 (1.2.0); internal code 22 (1.3.1).
+Do not offer a higher versionCode with schema 8 to a code 22 installation.
+Candidate: 1.3.2, versionCode 24 (check availability before uploading).
+Preserve schema 9, archive format 4, all existing functionality and migrations.
+No production application source, schema, signing identity or deployment change.
+Apply AGP 8.13.2 / Gradle 8.14.9 and R8/resource shrinker; preserve all archive
+wire DTO names, members, generic signatures and enum values for formats 1–4.
+Prior schema 8 optimization PR #9 is evidence only; do not merge or distribute.
+Prior ordinary optimized release APK launched and its DEX matched the AAB.
+Its separate instrumentation APK failed linking R8-rewritten runtime interfaces.
+This candidate instead compiles archive/migration verification fixtures in the
+same R8 invocation under the isolated .verification application ID and debug key.
+Normal release has neither those sources nor their dependencies or manifest.
+Required gates: JVM + full debug instrumentation + imagery gateway + unsigned
+optimized bundle evidence + exact DEX match with ordinary launched APK +
+13 in-package optimized archive/migration tests. Then inspect Play availability,
+prepare a signed candidate, compare artifact evidence, and obtain the owner's
+physical upgrade/backup/restore and topology retest evidence. Record the existing
+forage-region product concern separately; do not silently clear it.
+No signing, internal upload, production promotion or publication in this workorder.
+================================================================================
+
+2026-12-25 — CI follow-up
+Run 51719395391 completed: imagery gateway, JVM/unsigned AAB and all 56 debug
+instrumentation tests passed; ordinary optimized APK launched. AAB DEX 3,393,784
+bytes. In-package optimized verification initialized but AndroidJUnit4 reflective
+constructor discovery failed before any of the 13 archive/migration fixtures ran.
+Replace reflective runner dispatch with a verification-only Android Instrumentation
+entry point that directly invokes every shared fixture with setup/cleanup. Check
+all 13 identities and results. Normal release sources/settings are unchanged.
+Retry verification; no release authorization or field acceptance is inferred.
