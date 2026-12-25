@@ -65,12 +65,29 @@ android {
         null
     }
 
+    // Exercise the optimized release with an emulator-only debug key. Never use
+    // this flag with the real field or Play keystores.
+    val verifyOptimizedRelease = providers.gradleProperty("rangeWaterVerifyOptimizedRelease")
+        .map(String::toBoolean).orElse(false).get()
+    // Smoke the ordinary optimized APK without the instrumentation ABI rules.
+    val smokeOptimizedRelease = providers.gradleProperty("rangeWaterSmokeOptimizedRelease")
+        .map(String::toBoolean).orElse(false).get()
+    check(!(verifyOptimizedRelease && smokeOptimizedRelease)) { "Choose one emulator mode" }
+    if (verifyOptimizedRelease || smokeOptimizedRelease) {
+        check(!fieldSigningConfigured && !playUploadSigningConfigured) {
+            "Optimized emulator verification cannot use distribution keys"
+        }
+    }
+    if (verifyOptimizedRelease) {
+        testBuildType = "release"
+    }
+
     defaultConfig {
         applicationId = "com.sagewire.rangewater"
         minSdk = 24
         targetSdk = 36
-        versionCode = 20
-        versionName = "1.2.0"
+        versionCode = 23
+        versionName = "1.2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -94,8 +111,18 @@ android {
             fieldSigningConfig?.let { signingConfig = it }
         }
         getByName("release") {
-            isMinifyEnabled = false
-            playUploadSigningConfig?.let { signingConfig = it }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (verifyOptimizedRelease) {
+                // A separately optimized instrumentation APK calls these shared runtime APIs.
+                proguardFiles("proguard-androidtest-abi.pro")
+            }
+            if (verifyOptimizedRelease || smokeOptimizedRelease) {
+                signingConfig = signingConfigs.getByName("debug")
+            } else {
+                playUploadSigningConfig?.let { signingConfig = it }
+            }
         }
     }
 }

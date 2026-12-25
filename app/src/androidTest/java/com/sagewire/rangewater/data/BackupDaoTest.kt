@@ -8,7 +8,12 @@ import com.sagewire.rangewater.ui.map.DisplayPreferences
 import com.sagewire.rangewater.ui.map.DisplayPreferencesRepository
 import com.sagewire.rangewater.ui.map.SpatialCoverageScope
 import com.sagewire.rangewater.ui.map.WaterCoverageMode
+import com.google.gson.JsonParser
 import java.io.ByteArrayInputStream
+import java.security.MessageDigest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -130,6 +135,105 @@ class BackupDaoTest {
         val restored = manager.prepareRestore(ByteArrayInputStream(output.toByteArray()))
 
         assertEquals(original.copy(displayPreferences = expectedPreferences), restored.data)
+    }
+
+    // Literal wire names must remain stable even after R8 renames implementation code.
+    @Test
+    fun archiveWireContract_preservesLiteralFieldsAndEnums() = runBlocking {
+        val original = completeData().copy(
+            displayPreferences = DisplayPreferences(
+                WaterCoverageMode.LINES_ONLY, SpatialCoverageScope.ACCESSIBLE_COVERAGE, false
+            )
+        )
+        dao.replaceAll(original)
+        preferences.replacePreferences(original.displayPreferences)
+        val output = ByteArrayOutputStream()
+        val manager = RangeWaterBackupManager(context, db, preferences)
+        manager.writeManualBackup(output)
+        val entries = mutableMapOf<String, String>()
+        ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                entries[entry.name] = zip.readBytes().toString(Charsets.UTF_8)
+                zip.closeEntry()
+            }
+        }
+        val manifest = JsonParser.parseString(entries.getValue("manifest.json")).asJsonObject
+        val data = JsonParser.parseString(entries.getValue("data.json")).asJsonObject
+        assertEquals(setOf("formatId", "formatVersion", "databaseSchemaVersion", "appVersionName",
+            "createdAt", "dataSha256", "recordCounts"), manifest.keySet())
+        assertEquals(3, manifest.get("formatVersion").asInt)
+        assertEquals(8, manifest.get("databaseSchemaVersion").asInt)
+        assertEquals(setOf("waterPoints", "pastures", "junctions", "vertices", "assignments",
+            "gates", "herds", "movements", "grazingCircuits", "circuitPastures",
+            "circuitPastureRoles", "herdCircuitAssignments", "pastureForageObservations",
+            "paddockSplitPlans", "displayPreferences"), data.keySet())
+        assertEquals(data.keySet() - "displayPreferences", manifest.getAsJsonObject("recordCounts").keySet())
+        fun first(collection: String) = data.getAsJsonArray(collection)[0].asJsonObject
+        assertEquals("TANK", first("waterPoints").get("sourceType").asString)
+        assertEquals("North", first("pastures").get("name").asString)
+        assertEquals(20L, first("vertices").get("junctionId").asLong)
+        assertEquals(1L, first("assignments").get("waterPointId").asLong)
+        assertEquals("North Gate", first("gates").get("name").asString)
+        assertEquals("PAIRS", first("herds").get("countUnit").asString)
+        assertEquals("COW_CALF_PAIRS", first("herds").get("stockClass").asString)
+        assertEquals("PASTURE", first("herds").get("locationKind").asString)
+        assertEquals("COMPLETED", first("movements").get("status").asString)
+        assertEquals("Cow Rotation", first("grazingCircuits").get("name").asString)
+        assertEquals(70L, first("circuitPastures").get("circuitId").asLong)
+        assertEquals(setOf("ROTATION", "STOCKPILED_WINTER"),
+            data.getAsJsonArray("circuitPastureRoles").map { it.asJsonObject.get("role").asString }.toSet())
+        assertEquals(50L, first("herdCircuitAssignments").get("herdId").asLong)
+        assertEquals("TALL_FESCUE_CLOVER", first("pastureForageObservations").get("forageStandType").asString)
+        assertEquals("GOOD", first("pastureForageObservations").get("standCondition").asString)
+        assertEquals("OHIO_NRCS_GLCI_GRAZING_STICK", first("pastureForageObservations").get("calibrationSource").asString)
+        assertEquals("Triangle Split", first("paddockSplitPlans").get("name").asString)
+        val prefs = data.getAsJsonObject("displayPreferences")
+        assertEquals("LINES_ONLY", prefs.get("coverageMode").asString)
+        assertEquals("ACCESSIBLE_COVERAGE", prefs.get("coverageScope").asString)
+        assertEquals(false, prefs.get("pastureFillEnabled").asBoolean)
+        assertEquals(original, manager.prepareRestore(ByteArrayInputStream(output.toByteArray())).data)
+    }
+
+    // Fixtures intentionally use literal old JSON, not serializers from the candidate.
+    // This detects an incompatible rename that a same-version round trip could hide.
+    @Test
+    fun literalLegacyBackups_restoreWithPriorFormatAndPreferences() = runBlocking {
+        val manager = RangeWaterBackupManager(context, db, preferences)
+        for (format in 1..3) {
+            val collections = listOf("waterPoints", "pastures", "junctions", "vertices",
+                "assignments", "gates", "herds", "movements") +
+                (if (format >= 2) listOf("grazingCircuits", "circuitPastures", "circuitPastureRoles",
+                    "herdCircuitAssignments", "pastureForageObservations") else emptyList()) +
+                (if (format >= 3) listOf("paddockSplitPlans") else emptyList())
+            val water = """[{"id":7,"latitude":40.1,"longitude":-80.2,"name":"Old Tank","sourceType":"TANK","notes":"legacy","createdAt":100,"updatedAt":101}]"""
+            val prefs = """{"coverageMode":"OFF","coverageScope":"ACCESSIBLE_COVERAGE","pastureFillEnabled":false,"pastureBoundariesEnabled":true,"waterPointsEnabled":true,"gatesEnabled":true,"herdBadgesEnabled":true}"""
+            val data = (collections.joinToString(",", "{", ",") { name ->
+                "\"$name\":" + if (name == "waterPoints") water else "[]"
+            } + "\"displayPreferences\":$prefs}").toByteArray(Charsets.UTF_8)
+            val counts = collections.joinToString(",", "{", "}") { name ->
+                "\"$name\":" + if (name == "waterPoints") "1" else "0"
+            }
+            val sha = MessageDigest.getInstance("SHA-256").digest(data)
+                .joinToString("") { "%02x".format(it.toInt() and 255) }
+            val manifest = """{"formatId":"com.sagewire.rangewater.backup","formatVersion":$format,"databaseSchemaVersion":${format + 5},"appVersionName":"legacy","createdAt":100,"dataSha256":"$sha","recordCounts":$counts}"""
+            val archive = ByteArrayOutputStream()
+            ZipOutputStream(archive).use { zip ->
+                for ((name, bytes) in listOf("manifest.json" to manifest.toByteArray(Charsets.UTF_8), "data.json" to data)) {
+                    zip.putNextEntry(ZipEntry(name))
+                    zip.write(bytes)
+                    zip.closeEntry()
+                }
+            }
+            val prepared = manager.prepareRestore(ByteArrayInputStream(archive.toByteArray()))
+            manager.restore(prepared)
+            assertEquals(format, prepared.manifest.formatVersion)
+            val expected = WaterPointEntity(7, 40.1, -80.2, "Old Tank", WaterSourceType.TANK, "legacy", 100, 101)
+            assertEquals(listOf(expected), dao.allWaterPoints())
+            assertEquals(DisplayPreferences(WaterCoverageMode.OFF, SpatialCoverageScope.ACCESSIBLE_COVERAGE, false),
+                preferences.getPreferences())
+            assertEquals(prepared.data.copy(displayPreferences = DisplayPreferences()), dao.snapshot())
+        }
     }
 
     private fun completeData(): RangeWaterBackupData {

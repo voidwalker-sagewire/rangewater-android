@@ -1,0 +1,145 @@
+# Candidate-only verification. No field/Play keystores and no deployment.
+name: RangeWater Play Optimization Verification
+
+on:
+  push:
+    branches: ["codex/rw-play-optimization-proposal-20261221"]
+
+permissions:
+  contents: read
+
+jobs:
+  imagery-gateway:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: imagery-gateway/package-lock.json
+      - run: npm ci
+        working-directory: imagery-gateway
+      - run: npm test
+        working-directory: imagery-gateway
+
+  unsigned-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x ./gradlew
+      - name: JVM tests and debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
+      - name: Compile unsigned optimized release
+        run: ./gradlew bundleRelease --stacktrace
+      - name: Verify unsigned bundle and optimization evidence
+        run: |
+          set -euo pipefail
+          python3 scripts/check_release_bundle.py app/build/outputs/bundle/release/app-release.aab app/build/outputs/mapping/release/mapping.txt app/build/outputs/optimization
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile("app/build/outputs/bundle/release/app-release.aab") as bundle:
+              assert not any(name.startswith("META-INF/") and name.upper().endswith((".RSA", ".DSA", ".EC", ".SF")) for name in bundle.namelist()), "Unexpected signing data"
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RangeWater-1.2.1-code23-schema8-UNSIGNED
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RangeWater-Optimization-Evidence
+          path: |
+            app/build/outputs/mapping/release/mapping.txt
+            app/build/outputs/optimization/
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: error
+          retention-days: 30
+
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x ./gradlew
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Full debug instrumentation
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          script: ./gradlew connectedDebugAndroidTest --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RangeWater-Debug-Emulator-Test-Results
+          path: |
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # A separate fresh runner/AVD avoids reusing the debug emulator, its adb
+  # transport, or its installed data. Compile before booting the test device.
+  optimized-release-emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x ./gradlew
+      - name: Prepare ordinary optimized APK for standalone launch
+        run: |
+          ./gradlew -PrangeWaterSmokeOptimizedRelease=true assembleRelease --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/rangewater-release-smoke.apk"
+      - name: Prepare optimized emulator-only instrumentation APKs
+        run: ./gradlew -PrangeWaterVerifyOptimizedRelease=true assembleRelease assembleReleaseAndroidTest --stacktrace
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Optimized release backup and migration instrumentation
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          force-avd-creation: true
+          disable-animations: true
+          script: |
+            adb devices -l
+            timeout --kill-after=30s 2m adb shell getprop sys.boot_completed
+            timeout --kill-after=30s 3m bash scripts/smoke_optimized_release.sh "$RUNNER_TEMP/rangewater-release-smoke.apk" app/build/outputs/optimization-smoke/standalone
+            adb uninstall com.sagewire.rangewater
+            timeout --kill-after=30s 15m ./gradlew -PrangeWaterVerifyOptimizedRelease=true connectedReleaseAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.sagewire.rangewater.data.BackupDaoTest,com.sagewire.rangewater.data.DatabaseMigrationTest' --stacktrace || { mkdir -p app/build/outputs/optimization-smoke; timeout 20s adb devices -l > app/build/outputs/optimization-smoke/adb-devices.txt 2>&1; timeout 30s adb logcat -d -t 2000 > app/build/outputs/optimization-smoke/failed-instrumentation-logcat.txt 2>&1; exit 1; }
+            timeout --kill-after=30s 3m bash scripts/smoke_optimized_release.sh app/build/outputs/apk/release/app-release.apk app/build/outputs/optimization-smoke/instrumented
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RangeWater-Optimized-Emulator-Test-Results
+          path: |
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
+            app/build/outputs/optimization-smoke/
+          if-no-files-found: warn
+          retention-days: 30
