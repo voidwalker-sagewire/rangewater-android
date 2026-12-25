@@ -69,10 +69,16 @@ android {
     // this flag with the real field or Play keystores.
     val verifyOptimizedRelease = providers.gradleProperty("rangeWaterVerifyOptimizedRelease")
         .map(String::toBoolean).orElse(false).get()
-    if (verifyOptimizedRelease) {
+    // Smoke the ordinary optimized APK without the instrumentation ABI rules.
+    val smokeOptimizedRelease = providers.gradleProperty("rangeWaterSmokeOptimizedRelease")
+        .map(String::toBoolean).orElse(false).get()
+    check(!(verifyOptimizedRelease && smokeOptimizedRelease)) { "Choose one emulator mode" }
+    if (verifyOptimizedRelease || smokeOptimizedRelease) {
         check(!fieldSigningConfigured && !playUploadSigningConfigured) {
             "Optimized emulator verification cannot use distribution keys"
         }
+    }
+    if (verifyOptimizedRelease) {
         testBuildType = "release"
     }
 
@@ -109,6 +115,10 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (verifyOptimizedRelease) {
+                // A separately optimized instrumentation APK calls these shared runtime APIs.
+                proguardFiles("proguard-androidtest-abi.pro")
+            }
+            if (verifyOptimizedRelease || smokeOptimizedRelease) {
                 signingConfig = signingConfigs.getByName("debug")
             } else {
                 playUploadSigningConfig?.let { signingConfig = it }

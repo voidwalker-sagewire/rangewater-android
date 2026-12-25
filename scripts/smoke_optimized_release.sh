@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Runs only in candidate CI's disposable emulator, using its own debug key.
 set -euo pipefail
-apk=app/build/outputs/apk/release/app-release.apk
+apk="${1:-app/build/outputs/apk/release/app-release.apk}"
 test -f "$apk"
 package=com.sagewire.rangewater
-out=app/build/outputs/optimization-smoke
+out="${2:-app/build/outputs/optimization-smoke}"
 mkdir -p "$out"
 adb install -r "$apk"
 adb shell am force-stop "$package"

@@ -108,7 +108,11 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x ./gradlew
-      - name: Prepare optimized emulator-only APKs
+      - name: Prepare ordinary optimized APK for standalone launch
+        run: |
+          ./gradlew -PrangeWaterSmokeOptimizedRelease=true assembleRelease --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/rangewater-release-smoke.apk"
+      - name: Prepare optimized emulator-only instrumentation APKs
         run: ./gradlew -PrangeWaterVerifyOptimizedRelease=true assembleRelease assembleReleaseAndroidTest --stacktrace
       - name: Enable KVM
         run: |
@@ -125,8 +129,10 @@ jobs:
           script: |
             adb devices -l
             timeout --kill-after=30s 2m adb shell getprop sys.boot_completed
+            timeout --kill-after=30s 3m bash scripts/smoke_optimized_release.sh "$RUNNER_TEMP/rangewater-release-smoke.apk" app/build/outputs/optimization-smoke/standalone
+            adb uninstall com.sagewire.rangewater
             timeout --kill-after=30s 15m ./gradlew -PrangeWaterVerifyOptimizedRelease=true connectedReleaseAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.sagewire.rangewater.data.BackupDaoTest,com.sagewire.rangewater.data.DatabaseMigrationTest' --stacktrace || { mkdir -p app/build/outputs/optimization-smoke; timeout 20s adb devices -l > app/build/outputs/optimization-smoke/adb-devices.txt 2>&1; timeout 30s adb logcat -d -t 2000 > app/build/outputs/optimization-smoke/failed-instrumentation-logcat.txt 2>&1; exit 1; }
-            timeout --kill-after=30s 3m bash scripts/smoke_optimized_release.sh
+            timeout --kill-after=30s 3m bash scripts/smoke_optimized_release.sh app/build/outputs/apk/release/app-release.apk app/build/outputs/optimization-smoke/instrumented
       - uses: actions/upload-artifact@v4
         if: always()
         with:
