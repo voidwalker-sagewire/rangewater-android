@@ -129,13 +129,13 @@ jobs:
           test "$actual_fingerprint" = "$RANGEWATER_FIELD_CERT_SHA256"
           mkdir -p app/build/outputs/field
           cp app/build/outputs/apk/debug/app-debug.apk \
-            app/build/outputs/field/RangeWater-1.3.0-field.apk
+            app/build/outputs/field/RangeWater-1.3.2-field.apk
 
       - name: Upload Stable Field APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: RangeWater-Field-APK
-          path: app/build/outputs/field/RangeWater-1.3.0-field.apk
+          path: app/build/outputs/field/RangeWater-1.3.2-field.apk
           retention-days: 30
 
       - name: Prepare Google Play Upload Key
@@ -184,11 +184,11 @@ jobs:
           echo "Signed AAB certificate SHA-256: $actual_fingerprint"
           test "$actual_fingerprint" = "$RANGEWATER_PLAY_UPLOAD_CERT_SHA256"
           mkdir -p app/build/outputs/play
-          cp "$bundle_path" app/build/outputs/play/RangeWater-1.3.0-play-upload.aab
+          cp "$bundle_path" app/build/outputs/play/RangeWater-1.3.2-play-upload.aab
 
       - name: Upload Signed Play Bundle Artifact
         uses: actions/upload-artifact@v4
         with:
           name: RangeWater-Play-AAB
-          path: app/build/outputs/play/RangeWater-1.3.0-play-upload.aab
+          path: app/build/outputs/play/RangeWater-1.3.2-play-upload.aab
           retention-days: 30

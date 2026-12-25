@@ -6,6 +6,14 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// CI-only, disposable-emulator modes. The verification APK compiles the test
+// fixtures in the same R8 invocation as the target; it has a distinct package.
+val verifyOptimizedRelease = providers.gradleProperty("rangeWaterVerifyOptimizedRelease")
+    .map(String::toBoolean).orElse(false).get()
+val smokeOptimizedRelease = providers.gradleProperty("rangeWaterSmokeOptimizedRelease")
+    .map(String::toBoolean).orElse(false).get()
+check(!(verifyOptimizedRelease && smokeOptimizedRelease)) { "Choose one emulator mode" }
+
 // 🪨 BLOCK 2 — ANDROID PLATFORM CONFIGURATION
 // 🎮 Behavior: Compiles against API 36 with Java 17 and the locked application ID.
 android {
@@ -65,12 +73,23 @@ android {
         null
     }
 
+    if (verifyOptimizedRelease || smokeOptimizedRelease) {
+        check((fieldSigningValues + playUploadSigningValues).all { it.isNullOrBlank() }) {
+            "Optimized emulator verification cannot use distribution keys"
+        }
+    }
+    sourceSets.getByName("androidTest").java.srcDir("src/archiveVerification/java")
+    if (verifyOptimizedRelease) {
+        sourceSets.getByName("release").java.srcDir("src/archiveVerification/java")
+        sourceSets.getByName("release").manifest.srcFile("src/optimizationVerification/AndroidManifest.xml")
+    }
+
     defaultConfig {
         applicationId = "com.sagewire.rangewater"
         minSdk = 24
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.3.1"
+        versionCode = 24
+        versionName = "1.3.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -94,8 +113,19 @@ android {
             fieldSigningConfig?.let { signingConfig = it }
         }
         getByName("release") {
-            isMinifyEnabled = false
-            playUploadSigningConfig?.let { signingConfig = it }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (verifyOptimizedRelease) {
+                applicationIdSuffix = ".verification"
+                versionNameSuffix = "-verification"
+                proguardFiles("proguard-optimization-verification.pro")
+            }
+            if (verifyOptimizedRelease || smokeOptimizedRelease) {
+                signingConfig = signingConfigs.getByName("debug")
+            } else {
+                playUploadSigningConfig?.let { signingConfig = it }
+            }
         }
     }
 }
@@ -125,6 +155,12 @@ dependencies {
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
 
+    if (verifyOptimizedRelease) {
+        "releaseImplementation"("junit:junit:4.13.2")
+        "releaseImplementation"("androidx.test.ext:junit:1.2.1")
+        "releaseImplementation"("androidx.test:runner:1.6.2")
+        "releaseImplementation"("androidx.room:room-testing:$roomVersion")
+    }
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.room:room-testing:$roomVersion")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
