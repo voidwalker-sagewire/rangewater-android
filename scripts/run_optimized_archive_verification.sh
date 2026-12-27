@@ -16,7 +16,14 @@ with ZipFile(sys.argv[1]) as z:
 PY
 adb install -r "$apk"
 adb shell pm list instrumentation | tee "$out/instrumentation-list.txt"
-grep -F "instrumentation:$runner (target=$pkg)" "$out/instrumentation-list.txt"
+# Android may flatten a component name relative to its application package.
+# Accept only the same exact runner and target in either spelling.
+short_runner="$pkg/.OptimizedArchiveInstrumentation"
+if ! grep -Fxq "instrumentation:$runner (target=$pkg)" "$out/instrumentation-list.txt" &&
+   ! grep -Fxq "instrumentation:$short_runner (target=$pkg)" "$out/instrumentation-list.txt"; then
+    echo "Expected optimized verification instrumentation missing" >&2
+    exit 1
+fi
 adb logcat -c
 adb shell am instrument -w -r "$runner" | tee "$out/instrumentation.txt"
 grep -F "OK (13 tests)" "$out/instrumentation.txt"
