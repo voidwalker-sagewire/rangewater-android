@@ -11,6 +11,19 @@ data class RangeWaterBackupData(
     val gates: List<GateEntity> = emptyList(),
     val herds: List<HerdEntity> = emptyList(),
     val movements: List<CattleMovementEntity> = emptyList(),
+    val grazingCircuits: List<GrazingCircuitEntity> = emptyList(),
+    val circuitPastures: List<GrazingCircuitPastureEntity> = emptyList(),
+    val circuitPastureRoles: List<GrazingCircuitPastureRoleEntity> = emptyList(),
+    val herdCircuitAssignments: List<HerdGrazingCircuitAssignmentEntity> = emptyList(),
+    val pastureForageObservations: List<PastureForageObservationEntity> = emptyList(),
+    /** Legacy format-3 input only. Format 4 writes this collection empty. */
+    val paddockSplitPlans: List<PaddockSplitPlanEntity> = emptyList(),
+    val paddockPlans: List<PaddockPlanEntity> = emptyList(),
+    val paddockPlanNodes: List<PaddockPlanNodeEntity> = emptyList(),
+    val paddockDividers: List<PaddockDividerEntity> = emptyList(),
+    val paddockDividerNodeRefs: List<PaddockDividerNodeRefEntity> = emptyList(),
+    val paddockRegionLabels: List<PaddockRegionLabelEntity> = emptyList(),
+    val fieldRecords: List<FieldRecordEntity> = emptyList(),
     val displayPreferences: DisplayPreferences = DisplayPreferences()
 ) {
     fun recordCounts(): BackupRecordCounts = BackupRecordCounts(
@@ -21,7 +34,19 @@ data class RangeWaterBackupData(
         assignments.size,
         gates.size,
         herds.size,
-        movements.size
+        movements.size,
+        grazingCircuits.size,
+        circuitPastures.size,
+        circuitPastureRoles.size,
+        herdCircuitAssignments.size,
+        pastureForageObservations.size,
+        paddockSplitPlans.size,
+        paddockPlans.size,
+        paddockPlanNodes.size,
+        paddockDividers.size,
+        paddockDividerNodeRefs.size,
+        paddockRegionLabels.size,
+        fieldRecords.size
     )
 }
 
@@ -33,7 +58,19 @@ data class BackupRecordCounts(
     val assignments: Int,
     val gates: Int,
     val herds: Int,
-    val movements: Int
+    val movements: Int,
+    val grazingCircuits: Int = 0,
+    val circuitPastures: Int = 0,
+    val circuitPastureRoles: Int = 0,
+    val herdCircuitAssignments: Int = 0,
+    val pastureForageObservations: Int = 0,
+    val paddockSplitPlans: Int = 0,
+    val paddockPlans: Int = 0,
+    val paddockPlanNodes: Int = 0,
+    val paddockDividers: Int = 0,
+    val paddockDividerNodeRefs: Int = 0,
+    val paddockRegionLabels: Int = 0,
+    val fieldRecords: Int = 0
 )
 
 data class RangeWaterBackupManifest(

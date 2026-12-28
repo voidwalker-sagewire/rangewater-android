@@ -1,0 +1,164 @@
+================================================================================
+RANGEWATER 1.2.0 PHYSICAL-GLASS ACCEPTANCE CARD
+RW-TX-016-PMP REVISION 1 — FIELD CANDIDATE VERSION CODE 20
+================================================================================
+Status: FIELD ACCEPTED — GOOGLE PLAY PRODUCTION PUBLISHED
+Initial application implementation source: 5bcd1ba
+Corrected field-candidate source: b28ed7c20364f972c9d7282204a935b63cb79d96
+Production: AUTHORIZED — APPROVED — PUBLISHED AT 100% ROLLOUT
+
+TEST DEVICES
+--------------------------------------------------------------------------------
+- Michael's current Samsung phone
+- Samsung Tab S7
+
+BEFORE INSTALLING
+--------------------------------------------------------------------------------
+[x] Create a fresh external .rangewater backup from production RangeWater 1.1.0.
+[x] Confirm the backup is visible outside the app.
+[x] Preserve the exact 1.2.0 versionCode 20 candidate artifact and its CI run identity.
+[x] Do not publish or promote the candidate to production.
+
+TEST 1 — IN-PLACE MIGRATION AND PRESERVATION
+--------------------------------------------------------------------------------
+[x] Through Google Play internal testing, update an installed Play 1.1.0 build to the
+    exact internally tested 1.2.0 versionCode 20 bundle without uninstalling.
+[x] Confirm pastures, gates, waters, assignments, herds, movements, circuits, roles,
+    forage observations, recorded rest, camera state, and layer settings survive.
+[x] Confirm Android reports installed version 1.2.0.
+[x] Cold reopen and confirm the preserved ranch remains usable.
+
+Migration report — 2026-09-28:
+- Play-installed production 1.1.0 versionCode 19 was updated in place to internal 1.2.0
+  versionCode 20 without uninstalling during the migration step.
+- The restored format-2 baseline contained 3 water sources, 3 pastures, 17 gates,
+  0 herds, and 0 movements.
+- The expected ranch records survived; the welcome message and Help/Field Guide appeared;
+  Android reported 1.2.0; and the records remained after a complete close and cold reopen.
+- Michael reported: "It passed. All six checks succeeded."
+
+TEST 2 — PRECISION LOUPE
+--------------------------------------------------------------------------------
+[!] PHYSICAL FINDING — 2026-09-27:
+    Michael reported that during press-and-hold precision placement the post/handle
+    remained at the finger and did not appear at the expected location inside the loupe;
+    the crosshair and working point appeared misaligned. Test 2 did not pass.
+[+] CORRECTION IMPLEMENTED AND AUTOMATED VERIFIED:
+    Commit b28ed7c attaches the magnifier to MapLibre's actual render surface, separates
+    the loupe-window position from the source coordinate, places snapped fence/corner/
+    paddock coordinates under the crosshair before release, commits that displayed
+    coordinate, and refreshes after the next render frame so a dragged handle is visible.
+    GitHub Actions run 36369176456 (run 145) passed all automated gates.
+[x] Install the exact run-145 field APK before repeating every item below.
+[x] Press and hold while drawing a pasture; confirm the magnified inset and crosshair.
+[x] Release after positioning; confirm the crosshair coordinate is accepted exactly once.
+[x] Repeat while moving a corner, placing a gate, moving water, and placing both paddock
+    endpoints.
+[x] Confirm snapping feedback remains truthful at a shared corner and fence segment.
+[x] Confirm the map camera does not drift during or after precision placement.
+[x] Confirm quick ordinary taps still work in the accepted placement workflows.
+
+Retest report — 2026-09-27:
+- Michael reported the corrected reticle "worked exactly fine."
+- He drew a pasture, moved corner posts, placed a gate, placed and moved water, and
+  positioned the paddock fence repeatedly.
+- The split-fence placement remained somewhat clunky, but was usable and did not block
+  acceptance.
+
+TEST 3 — PADDOCK PLANNING
+--------------------------------------------------------------------------------
+[x] Select a pasture and choose Plan Paddock Split.
+[x] Confirm the temporary-plan disclosure appears before saving.
+[x] Place two endpoints on different valid boundary segments.
+[x] Confirm exactly two subtle planning regions and one high-contrast temporary-polywire
+    line appear without obscuring permanent fences, gates, water coverage, herd badges,
+    or required attribution.
+[x] Hand-check both displayed acreages and their reconciliation to the parent acreage.
+[x] Rename the plan and both sides; save, cold reopen, and confirm persistence.
+[x] Move Start and Move End independently with the precision loupe.
+[x] Exercise Undo, Cancel, and Save; confirm Cancel makes no database change.
+[x] Confirm a second active plan for the same pasture is rejected or unavailable.
+[x] Attempt same-point, tangent, boundary-following, and non-crossing lines; confirm clear
+    rejection and no partial record.
+
+TEST 4 — PLAN SAFETY AND FUTURE BLUEPRINT
+--------------------------------------------------------------------------------
+[x] Edit a parent boundary without detaching either endpoint; confirm the plan remains valid.
+[x] Attempt a boundary edit that removes an anchored segment or invalidates the split;
+    confirm the edit is blocked without partial mutation.
+[x] Confirm the plan changes no herd location, movement, circuit, water assignment, gate,
+    rest result, or historical forage observation.
+[x] Archive the plan; confirm it stops rendering but remains retained.
+[x] Confirm Delete Blueprint warns that the reusable no-redraw promotion seam will be lost
+    and recommends Archive.
+[x] Confirm no action offers or executes permanent pasture conversion in 1.2.0.
+
+TEST 5 — WELCOME, TIPS, HINTS, AND FIELD GUIDE
+--------------------------------------------------------------------------------
+[x] On first completed launch, confirm the brief RangeWater welcome is non-modal.
+[x] On later cold launches, confirm one deterministic bundled Field Tip appears and can be
+    dismissed immediately.
+[x] Confirm real imagery-loading status appears only while actual rendering is in progress.
+[x] Turn Field Tips off, cold reopen, and confirm no startup tip.
+[x] Turn contextual hints off, exercise major workflows, and confirm no contextual hint.
+[x] Replay Welcome and Reset Hints; confirm no ranch record or map setting changes.
+[x] Read every Field Guide section in phone portrait, phone landscape, and tablet layout.
+[x] Confirm Help opens and closes without changing camera position or selected ranch asset.
+
+TEST 6 — FORMAT-3 BACKUP, RESTORE, AND UNDO
+--------------------------------------------------------------------------------
+[x] Create a format-3 .rangewater backup containing an active paddock plan.
+[x] Restore it on the other device and verify every legacy record plus the plan and labels.
+[x] Restore a known format-1 backup and confirm an empty paddock-plan set with legacy records.
+[x] Restore a known format-2 backup and confirm an empty paddock-plan set with legacy records.
+[x] Use Undo Last Restore and confirm the complete prior schema-8 state returns.
+
+FINAL REPORT
+--------------------------------------------------------------------------------
+Result: FIELD ACCEPTED — all required physical behavior and the controlled Google Play
+internal 1.1.0-to-1.2.0 migration reported passed.
+Automated CI run: PASSED — run 145 / 36369176456 — exact source b28ed7c.
+Signed field APK identity: RangeWater-Field-APK from run 145; artifact digest
+sha256:e2e7afe72bda14c0eb6d69f6be7f128642a4ad313e1d9e958fd410e5c6041212.
+Signed Play AAB identity: RangeWater-Play-AAB from run 145; artifact digest
+sha256:47697fe68ed428199b35ffc2d58347aa41a131d0176ebe2828a4ac56535d91b7.
+Phone result: PASSED under Michael's report that RangeWater 1.2.0 passed all tests.
+Samsung Tab S7 result: PASSED under Michael's report that RangeWater 1.2.0 passed all tests.
+Google Play internal 1.1.0-to-1.2.0 migration: PASSED on 2026-09-28.
+Google Play internal-release authority: GRANTED by Michael on 2026-09-28 for the exact
+run-145 versionCode 20 bundle only.
+Google Play internal delivery: PUBLISHED on 2026-09-28 at 5:17 AM America/New_York.
+Internal release: RangeWater 1.2.0 (20) – Internal Test.
+Tester list: RangeWater Internal Testers — one authorized account.
+Verified tester state: Google Play reports mmiller62174@gmail.com is a tester for
+com.sagewire.rangewater.
+Field acceptance authority: Michael after the complete physical sequence.
+Production promotion authority: GRANTED by Michael on 2026-09-28 for the exact run-145
+versionCode 20 bundle, Google review submission, and 100% production rollout; no rebuild
+or replacement bundle was authorized.
+Google Play production submission: COMPLETED at 3:04 PM America/New_York on 2026-09-28.
+Google Play production review: APPROVED at 3:25 PM America/New_York on 2026-09-28.
+Google Play production publication: COMPLETED and confirmed at 3:53 PM
+America/New_York on 2026-09-28.
+Production release: RangeWater 1.2.0 (20) – Production — 100% rollout.
+Play Console evidence: "Last published on September 28, 2026" with no remaining changes
+ready to publish.
+Production authorization record:
+continuity/transitions/RW-FK-TR-011-RW-TX-016-PRODUCTION-AUTHORIZED.cavecode.
+Production publication record:
+continuity/transitions/RW-FK-TR-012-RANGEWATER-1.2.0-PRODUCTION-PUBLISHED.cavecode.
+
+NON-BLOCKING FOLLOW-UP OBSERVATIONS
+--------------------------------------------------------------------------------
+- Temporary split-fence placement is still somewhat clunky even though Michael could
+  complete it reliably after the correction.
+- Yellow and green text on a white/light background can be difficult to read and should
+  receive a later contrast/accessibility polish pass.
+- The installed version is not displayed inside the accepted application UI; direct
+  confirmation currently requires Android App Info. Add an in-app version/build display
+  in a later authorized release.
+- None of these observations blocked field acceptance of the exact corrected candidate.
+
+================================================================================
+END — RW-TX-016-PMP PHYSICAL-GLASS ACCEPTANCE CARD — FIELD ACCEPTED
+================================================================================

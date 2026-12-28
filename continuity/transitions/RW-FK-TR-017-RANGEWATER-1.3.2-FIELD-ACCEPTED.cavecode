@@ -1,0 +1,25 @@
+Record-ID: RW-FK-TR-017
+Project: RangeWater
+Title: RangeWater 1.3.2 physical Play upgrade accepted
+Revision: 1
+State: Field Accepted (exact internal Play build)
+Authority: Michael, project owner
+Recorded-By: Ash / OpenAI Codex
+Recorded-At: 2026-12-28 (America/New_York)
+Source-Type: Owner statements; GitHub CI and Play internal release evidence
+Source-Reference: December 28 maintenance conversation
+Repository: voidwalker-sagewire/rangewater-android
+Branch: codex/rw-play-optimization-schema9-20261224
+Commit: cc296bd39c27226b648555471d14ff951a06aa77
+Scope: Code 24 (1.3.2), schema 9, archive format 4; actual in-place Play upgrade and owner-reported working app.
+Exclusions: No claim of a row-by-row before/after comparison of every table; separate automated ordinary-release populated upgrade not run. Earlier forage-region behavior remains a separate product concern. No parcel lookup included.
+Evidence:
+- CI 52094925964: all five jobs passed; 56 debug instrumentation tests and 13 optimized archive/migration fixtures including schema 8-to-9. Ordinary optimized APK DEX matches AAB DEX.
+- Signed run 52201576110: both jobs passed; signed AAB SHA-256 d25091a14978e70ee05f674e7fd1fc721184daee46de750f1d96a0105d1dca52. Non-signature payload identical to verified unsigned bundle.
+- Play internal release 7, code 24, available to testers December 27.
+- Owner reported missing pastures after update; verified post-update export includes 33 pastures and 25 gates. Visibility switches were turned off by owner. No restore required. Owner confirmed layers re-enabled, records present and all working.
+- Owner: "I already turned it back on, verified that my information was still there. It was. It even, yeah, yeah, it's all working. RangeWater's good to go"
+Predecessor: RW-FK-TR-016 and workorders/RW-PLAY-OPTIMIZATION-SCHEMA9.cavecode; earlier withheld code21 acceptance remains historical.
+Successor: RW-FK-TR-018
+Conflict-Status: Missing-pasture visibility concern resolved. Earlier water/plan differences do not establish upgrade loss; owner recalled previous changes.
+Human-Decision-Needed: None for accepted exact code24 build.

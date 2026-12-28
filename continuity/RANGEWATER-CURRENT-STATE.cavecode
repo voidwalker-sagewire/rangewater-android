@@ -1,0 +1,240 @@
+================================================================================
+RANGEWATER CURRENT-STATE INDEX — RATIFIED FORMAT
+RW-FK-CURRENT-001
+================================================================================
+Format: CaveCode current-state pointer index
+Format Status: RATIFIED — ACTIVE
+Content Snapshot: 2026-12-28 (new checkpoint; earlier blocks preserved as history)
+Project: RangeWater
+Repository: voidwalker-sagewire/rangewater-android
+Final Authority: Michael
+
+🪨 CURRENT CHECKPOINT — 2026-12-28
+--------------------------------------------------------------------------------
+- Current production: 1.2.0 / code20 until Play publication evidence confirms change.
+- Exact candidate: 1.3.2 / code24, source cc296bd39c27226b648555471d14ff951a06aa77, schema9/archive4.
+- CI and signed artifact: passed; internal Play release 7 delivered; owner field accepted.
+- Owner has explicitly authorized production promotion of the existing signed bundle.
+- Source integration in progress; preserve main gateway security changes; no gateway deployment.
+- See continuity/transitions/RW-FK-TR-017-RANGEWATER-1.3.2-FIELD-ACCEPTED.cavecode
+  and continuity/transitions/RW-FK-TR-018-RANGEWATER-1.3.2-PRODUCTION-AUTHORIZED.cavecode.
+- The 2026-10-02 blocks below preserve prior states; their code21/22 pending-release
+  language does not apply to accepted code24. Earlier separate forage-region issue stays tracked.
+- Next: verify reconciled source, promote exact bundle, then record actual Play result.
+--------------------------------------------------------------------------------
+
+🪨 BLOCK 1 — INDEX PURPOSE
+--------------------------------------------------------------------------------
+- Give a new human or AI one short, mobile-readable starting point.
+- Point to authoritative evidence without replacing the master ledger or workorders.
+- Separate current state from historical pilot snapshots.
+- Carry no independent authority beyond the records it references.
+
+🪨 BLOCK 2 — CURRENT PRODUCT STATE
+--------------------------------------------------------------------------------
+Production:
+- RangeWater 1.2.0, versionCode 20.
+- State: FIELD ACCEPTED — GOOGLE PLAY PRODUCTION PUBLISHED.
+- Rollout recorded: 100% of targeted users and all targeted countries/regions.
+- Released candidate source:
+  b28ed7c20364f972c9d7282204a935b63cb79d96.
+- Active continuity branch: codex/rw-tx-016-pmp.
+- Room schema: 8.
+- Archive write format: 3; format 1, 2, and 3 restore support.
+- Publication transition:
+  continuity/transitions/RW-FK-TR-012-RANGEWATER-1.2.0-PRODUCTION-PUBLISHED.cavecode.
+
+Prior production:
+- RangeWater 1.1.0, versionCode 19.
+- Released source: df061bc07d8b09c6f678d56b1d439aa3e4e02923.
+- State: SUPERSEDED for current distribution by versionCode 20.
+- RangeWater 1.0.1, versionCode 18, remains preserved as earlier production history.
+
+🪨 BLOCK 3 — ACCEPTANCE AND AUTHORITY CHAIN
+--------------------------------------------------------------------------------
+- Automated acceptance for corrected candidate df061bc: PASSED.
+- Physical-glass acceptance on Michael's Samsung phone and Samsung Tab S7: PASSED.
+- Google Play versionCode 19 internal-release delivery: PASSED.
+- Controlled Play-to-Play 1.0.1-to-1.1.0 in-place migration on Samsung Tab S7: PASSED.
+- Restored September 23 ranch records survived the update.
+- Internal migration transition:
+  continuity/transitions/RW-FK-TR-003-PLAY-INTERNAL-MIGRATION-ACCEPTED.cavecode.
+- Production promotion authority: GRANTED by Michael for the exact tested bundle.
+- Authority transition:
+  continuity/transitions/RW-FK-TR-004-PRODUCTION-PROMOTION-AUTHORIZED.cavecode.
+- Google review: APPROVED, reported by Michael on 2026-09-27.
+- Production publication: COMPLETED by Michael on 2026-09-27.
+- Workorder RW-TX-015-SGR: CLOSED — FIELD ACCEPTED — GOOGLE PLAY PRODUCTION PUBLISHED.
+
+RW-TX-016 release authority and acceptance:
+- RW-TX-016-PMP Revision 1: RATIFIED by Michael on 2026-09-27.
+- Target release: RangeWater 1.2.0, versionCode 20.
+- Feature branch: codex/rw-tx-016-pmp.
+- Authorized scope: Precision Placement Loupe, improved snapping, one saved temporary
+  paddock split per pasture with a future no-redraw promotion seam, optional startup
+  Field Tips, contextual hints, and an offline RangeWater Field Guide.
+- Authorized data delta: Room schema 7-to-8 and archive write format 3 with legacy
+  format-1 and format-2 restore support.
+- Implementation authority: GRANTED for the ratified contract.
+- Production authority: GRANTED on 2026-09-28 for the exact run-145 versionCode 20
+  bundle, Google review submission, and 100% production rollout.
+- Initial application implementation: commit 5bcd1ba.
+- Deterministic split-geometry correction: commit
+  8e7684b7f983907011ad8c840d854a3c87cf6fdb.
+- Initial complete automated verification: PASSED in GitHub Actions run 36364189034
+  (run 144), including imagery gateway, JVM tests, Room instrumentation, debug APK,
+  signed field APK, and signed Play AAB gates.
+- Physical finding RW-FK-CAP-003 identified that the precision loupe did not reliably
+  show the same post/handle or snapped coordinate represented by its crosshair on
+  physical Samsung glass.
+- Corrected candidate source:
+  b28ed7c20364f972c9d7282204a935b63cb79d96.
+- Correction verification: PASSED in GitHub Actions run 36369176456 (run 145), including
+  connectedDebugAndroidTest, testDebugUnitTest, assembleDebug, bundleRelease, field
+  signing/certificate verification, and Play-bundle signing/certificate verification.
+- Corrected signed artifacts: RangeWater-Field-APK and RangeWater-Play-AAB from run 145.
+- Physical retest: PASSED. Michael reported drawing a pasture, moving corner posts,
+  placing a gate, placing and moving water, and positioning the paddock fence multiple
+  times; the corrected reticle "worked exactly fine."
+- RangeWater 1.2.0 physical-glass state: FIELD ACCEPTED.
+- Non-blocking follow-up observations: temporary split-fence placement remains somewhat
+  clunky but usable; yellow and green text can be difficult to read on white/light
+  backgrounds.
+- Google Play internal 1.1.0-to-1.2.0 in-place migration: PASSED on 2026-09-28.
+- The verified migration path used Play-installed production 1.1.0 versionCode 19 as
+  the baseline, restored a format-2 ranch archive, and installed the active internal
+  versionCode 20 update without uninstalling during the migration step.
+- All six migration checks passed: installation, record preservation, 1.2.0 feature
+  visibility, Android version confirmation, complete close, and cold-reopen persistence.
+- Operational note: the first attempt involved a separately signed field APK; after a
+  safe backup and clean Play-production baseline, stale Play Store track state cleared
+  only after Michael reset approximately 2.5 GB of Play Store application storage and
+  restarted the device. This was a delivery-state issue, not an application failure.
+- Google Play internal-release and controlled in-place migration-test authority: GRANTED
+  by Michael on 2026-09-28 for the exact run-145 versionCode 20 bundle.
+- Google Play Internal testing release: PUBLISHED on 2026-09-28 at 5:17 AM
+  America/New_York as "RangeWater 1.2.0 (20) – Internal Test."
+- Internal track state: ACTIVE; exact versionCode 20 available to internal testers.
+- Dedicated tester list: RangeWater Internal Testers — one authorized account.
+- Google tester enrollment page confirms mmiller62174@gmail.com is a tester for
+  com.sagewire.rangewater.
+- Production submission: COMPLETED at 3:04 PM America/New_York on 2026-09-28.
+- Google production review: APPROVED at 3:25 PM America/New_York on 2026-09-28.
+- Managed publication: COMPLETED and confirmed at 3:53 PM America/New_York on
+  2026-09-28; Play Console reported "Last published on September 28, 2026" and no
+  remaining changes ready to publish.
+- Production release: RangeWater 1.2.0 (20) – Production at 100% rollout.
+- Current checkpoint:
+  continuity/captures/RW-FK-CAP-002-RW-TX-016-LOCAL-IMPLEMENTATION.cavecode.
+- Loupe physical-finding and correction record:
+  continuity/captures/RW-FK-CAP-003-PRECISION-LOUPE-ALIGNMENT.cavecode.
+- Physical acceptance transition:
+  continuity/transitions/RW-FK-TR-007-RW-TX-016-FIELD-ACCEPTED.cavecode.
+- Internal-release authorization transition:
+  continuity/transitions/RW-FK-TR-008-RW-TX-016-INTERNAL-RELEASE-AUTHORIZED.cavecode.
+- Internal-release publication transition:
+  continuity/transitions/RW-FK-TR-009-RW-TX-016-INTERNAL-RELEASE-PUBLISHED.cavecode.
+- Internal migration acceptance transition:
+  continuity/transitions/RW-FK-TR-010-RW-TX-016-PLAY-MIGRATION-ACCEPTED.cavecode.
+- Production authorization transition:
+  continuity/transitions/RW-FK-TR-011-RW-TX-016-PRODUCTION-AUTHORIZED.cavecode.
+- Production publication transition:
+  continuity/transitions/RW-FK-TR-012-RANGEWATER-1.2.0-PRODUCTION-PUBLISHED.cavecode.
+- Physical acceptance card:
+  workorders/RW-TX-016-PMP-PHYSICAL-TESTS.cavecode.
+- Ratification record:
+  continuity/ratifications/RW-TX-016-PMP-REV1-RATIFICATION.cavecode.
+
+RW-TX-017 implementation and verification:
+- RW-TX-017-MPO Revision 2: RATIFIED and ASSIGNED by Michael.
+- Active implementation branch: codex/rw-tx-017-mpo.
+- Verified internal-test artifact: RangeWater 1.3.0, versionCode 21, Room schema 9,
+  archive format 4.
+- Exact implementation candidate:
+  5a8e6bf8d290f305b854ec742bef98e9dc6bd2eb.
+- Automated verification: PASSED in GitHub Actions run 36967155368 (run 162), including
+  imagery-gateway regression, JVM tests, Room instrumentation, signed field APK,
+  field-certificate verification, signed Play AAB, and upload-certificate verification.
+- State: VERIFIED — PHYSICAL-GLASS ACCEPTANCE WITHHELD AFTER OBSERVED FAILURE.
+- Google Play production submission and publication: NOT AUTHORIZED.
+- Implementation transition:
+  continuity/transitions/RW-FK-TR-014-RW-TX-017-MPO-IMPLEMENTED.cavecode.
+- Verification transition:
+  continuity/transitions/RW-FK-TR-015-RW-TX-017-MPO-VERIFIED.cavecode.
+- Physical test card:
+  workorders/RW-TX-017-MPO-PHYSICAL-TESTS.cavecode.
+- Google Play Internal testing authority: GRANTED by Michael on 2026-10-02 for the
+  exact verified versionCode 21 bundle from run 162 only.
+- Internal-release authorization transition:
+  continuity/transitions/RW-FK-TR-016-RW-TX-017-INTERNAL-RELEASE-AUTHORIZED.cavecode.
+- VersionCode 21 was published to Google Play Internal testing and delivered to Michael's
+  Samsung device on 2026-10-02 after Play initially left version 1.2.0 installed.
+- Physical field test then reproduced a blocking topology defect: both straight and
+  custom-waypoint saves could report "Combined dividers do not create valid planning
+  regions" after displaying plausible region geometry. Placement guidance also obscured
+  the save dialog. Evidence is recorded in the physical-test card.
+- Michael additionally identified that forage observations still snapshot the complete
+  parent-pasture acreage rather than a selected temporary planning region. That product
+  boundary requires an explicit corrective specification before production acceptance.
+- Corrective candidate: RangeWater 1.3.1, versionCode 22, exact source
+  94aa8bf2c7d35f7f3bb888ac2012cc7f4ec21557.
+- Corrective automated verification: PASSED in GitHub Actions run 37085749926 (run 168),
+  including imagery-gateway regression, 91 JVM tests, Room instrumentation, stable field
+  signing/certificate verification, and Play-bundle signing/certificate verification.
+- Corrective artifacts from run 168:
+  - RangeWater-Field-APK artifact 11260139532, GitHub artifact digest
+    sha256:e930abc0bf9f0b40670e79a048955c58cd2d8a591adbd03ad5cacf64897672df.
+  - RangeWater-Play-AAB artifact 11260104706, GitHub artifact digest
+    sha256:bc23ecd49bf51b65e94d07b72929aeed7c9304890890424f8e86786bfdce2e4b.
+- VersionCode 22 remains pending physical retest and is not authorized for Google Play
+  Internal release, production submission, or publication.
+
+🪨 BLOCK 4 — SUPERSESSION STATUS
+--------------------------------------------------------------------------------
+- RW-FK-CONFLICT-001 isolated pilot branch drift: RESOLVED.
+- RW-FK-CAP-001 Play internal acceptance candidate: SUPERSEDED for current-state use.
+- Capture supersession transition:
+  continuity/transitions/RW-FK-TR-006-CAP-001-SUPERSEDED.cavecode.
+- RANGEWATER.cavecode.txt remains preserved as historical evidence.
+- Its stale 1.1.0 current-state sections are superseded by:
+  continuity/supersessions/RW-FK-SUP-001-LEGACY-MASTER-CURRENT-STATE.cavecode.
+- Existing accepted historical work retains its established status.
+
+🪨 BLOCK 5 — READ ORDER
+--------------------------------------------------------------------------------
+1. continuity/RANGEWATER-CONTINUITY-CONTRACT.cavecode
+2. this current-state index
+3. continuity transition and supersession records referenced above
+4. RANGEWATER.cavecode.txt for historical project context
+5. workorders/RW-TX-015-SGR.cavecode and its acceptance card
+6. workorders/RW-TX-016-PMP.cavecode and its ratification record
+7. workorders/RW-TX-017-MPO.cavecode, its ratification/assignment records, transitions,
+   and physical test card
+8. exact Git commits, CI runs, artifacts, and physical evidence
+
+🖍️ BLOCK 6 — NEXT AUTHORITY ACTIONS
+--------------------------------------------------------------------------------
+1. No repair, rebuild, or replacement of production versionCode 20 is authorized or
+   required.
+2. Storefront propagation or post-publication device visibility may be recorded later
+   as separate operational evidence if Michael chooses.
+3. Preserve corrected source b28ed7c and run-145 artifacts as the field-accepted 1.2.0
+   candidate identity.
+4. Preserve the accepted internal migration evidence and exact run-145 artifact identity.
+5. Preserve RW-FK-TR-011 and RW-FK-TR-012 as the authority and publication evidence
+   for the exact accepted versionCode 20 bundle; no later rebuild may inherit that
+   authority silently.
+6. Carry the non-blocking divider-placement, light-background contrast, and missing
+   in-app version-display observations into later authorized polish work; they do not
+   reopen field acceptance.
+7. The separate Forgekeeper engine remains future work outside this repository.
+8. RW-TX-017-MPO Revision 2 is VERIFIED and awaits Michael's physical-glass testing.
+   Internal testing is authorized only for the exact run-162 versionCode 21 bundle;
+   production submission and publication remain unauthorized.
+9. RW-TX-016-PMP Revision 1 is CLOSED — FIELD ACCEPTED — GOOGLE PLAY PRODUCTION
+   PUBLISHED. RW-FK-002 Revision 1 remains RATIFIED and IMPLEMENTED; this index remains
+   ACTIVE.
+
+================================================================================
+END — RW-FK-CURRENT-001 — RATIFIED — ACTIVE
+================================================================================

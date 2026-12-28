@@ -1,0 +1,24 @@
+Record-ID: RW-FK-TR-018
+Project: RangeWater
+Title: RangeWater 1.3.2 exact-artifact production promotion authorized
+Revision: 1
+State: Production promotion authorized, not yet published
+Authority: Michael, project owner
+Recorded-By: Ash / OpenAI Codex
+Recorded-At: 2026-12-28 (America/New_York)
+Source-Type: Explicit owner instruction
+Source-Reference: December 28 maintenance conversation
+Repository: voidwalker-sagewire/rangewater-android
+Branch: codex/rw-1.3.2-release-integration-20261228
+Commit: cc296bd39c27226b648555471d14ff951a06aa77 (tested and signed source); integration commit recorded separately
+Scope: Reconcile source with current main while preserving gateway security changes, verify checks, promote existing signed code24 from Play internal testing to public production. No different bundle may inherit approval.
+Exclusions: No new feature code, parcel lookup, gateway deployment, signing credential changes, or unrelated Play declarations.
+Evidence:
+- Owner: "You have my approval to handle the remaining technical work and promote the existing signed release to public production."
+- RW-FK-TR-017 records field acceptance and artifact identity. Internal release 7 contains code24.
+- PR #10 merged, resulting source a1b9e25c2e37066b229ba7d0399fb63e8a25e247; merge tree identical to tested source.
+- Main 8e71c2e19b271f4d7ec92f874fc178e3133fc3e3 includes newer Wrangler and Miniflare dependency security pins; must preserve them during integration.
+Predecessor: RW-FK-TR-017
+Successor: Pending actual Play production submission/review/publication evidence
+Conflict-Status: Historical code21/22 authority records retained; this decision applies only to exact code24.
+Human-Decision-Needed: None for approved scope; any new material release declaration requires its own factual basis.
