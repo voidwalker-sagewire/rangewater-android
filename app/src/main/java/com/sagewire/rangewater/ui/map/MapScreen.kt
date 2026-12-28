@@ -1,15 +1,25 @@
 package com.sagewire.rangewater.ui.map
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ComponentCallbacks2
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.PointF
 import android.graphics.RectF
+import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.view.MotionEvent
+import android.view.GestureDetector
+import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -57,6 +67,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +83,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -89,10 +101,29 @@ import com.sagewire.rangewater.data.HerdLocationKind
 import com.sagewire.rangewater.data.MovementStatus
 import com.sagewire.rangewater.data.StockClass
 import com.sagewire.rangewater.data.PastureWithVertices
+import com.sagewire.rangewater.data.PaddockPlanEntity
+import com.sagewire.rangewater.data.PaddockDividerEntity
+import com.sagewire.rangewater.data.PaddockNodeDraft
+import com.sagewire.rangewater.data.PaddockPlanNodeKind
 import com.sagewire.rangewater.data.FenceJunctionEntity
+import com.sagewire.rangewater.data.FieldRecordEntity
+import com.sagewire.rangewater.data.FieldRecordType
+import com.sagewire.rangewater.data.FieldTaskStatus
+import com.sagewire.rangewater.data.ForageCalibrationSource
+import com.sagewire.rangewater.data.ForageCalculator
+import com.sagewire.rangewater.data.ForageStandCondition
+import com.sagewire.rangewater.data.ForageStandType
 import com.sagewire.rangewater.data.GateEntity
 import com.sagewire.rangewater.data.GateWithConnectivity
+import com.sagewire.rangewater.data.GrazingCircuitEntity
+import com.sagewire.rangewater.data.GrazingCircuitPastureEntity
+import com.sagewire.rangewater.data.GrazingCircuitPastureDraft
+import com.sagewire.rangewater.data.GrazingCircuitPastureRoleEntity
+import com.sagewire.rangewater.data.PastureForageObservationEntity
+import com.sagewire.rangewater.data.PastureRestState
+import com.sagewire.rangewater.data.PastureRestStatus
 import com.sagewire.rangewater.data.RangeWaterDatabase
+import com.sagewire.rangewater.data.SeasonalPastureRole
 import com.sagewire.rangewater.data.WaterPointEntity
 import com.sagewire.rangewater.data.WaterSourceType
 import com.sagewire.rangewater.spatial.AcreageCalculator
@@ -101,19 +132,33 @@ import com.sagewire.rangewater.spatial.GateFeatureConverter
 import com.sagewire.rangewater.spatial.GateSnapResult
 import com.sagewire.rangewater.spatial.GateSnappingEngine
 import com.sagewire.rangewater.spatial.HerdFeatureConverter
+import com.sagewire.rangewater.spatial.FieldRecordFeatureConverter
 import com.sagewire.rangewater.spatial.MovementFeatureConverter
 import com.sagewire.rangewater.spatial.SnappedGateCandidate
 import com.sagewire.rangewater.spatial.CornerSnappingEngine
 import com.sagewire.rangewater.spatial.PastureAnalyticsCalculator
 import com.sagewire.rangewater.spatial.PastureCoverageMetrics
 import com.sagewire.rangewater.spatial.PastureFeatureConverter
+import com.sagewire.rangewater.spatial.PaddockBoundaryAnchor
+import com.sagewire.rangewater.spatial.PaddockEqualAreaSuggester
+import com.sagewire.rangewater.spatial.PaddockSplitEngine
+import com.sagewire.rangewater.spatial.PaddockSplitFeatureConverter
+import com.sagewire.rangewater.spatial.PaddockSplitResult
+import com.sagewire.rangewater.spatial.PolystrandPlanEngine
+import com.sagewire.rangewater.spatial.PolystrandPlanFeatureConverter
+import com.sagewire.rangewater.spatial.PolystrandPlanResult
 import com.sagewire.rangewater.spatial.PastureFeatureConverter.orderedCoordinates
 import com.sagewire.rangewater.spatial.WaterFeatureConverter
+import com.sagewire.rangewater.ui.help.FieldGuideSection
+import com.sagewire.rangewater.ui.help.HelpPreferences
+import com.sagewire.rangewater.ui.help.HelpPreferencesRepository
+import com.sagewire.rangewater.ui.help.RangeWaterHelpContent
 import java.util.Locale
 import java.util.Calendar
 import java.text.SimpleDateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplibre.android.camera.CameraPosition
@@ -139,7 +184,9 @@ private enum class InteractionState {
     PASTURE_DRAWING,
     PASTURE_EDITING,
     GATE_PLACEMENT,
-    GATE_MOVING
+    GATE_MOVING,
+    PADDOCK_SPLIT_PLACEMENT,
+    FIELD_LOG_PLACEMENT
 }
 
 private enum class PastureEditMode {
@@ -182,6 +229,30 @@ fun MapScreen(
     val gates by gateDao.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
     val herds by database.herdDao().observeActiveHerds().collectAsStateWithLifecycle(initialValue = emptyList())
     val movements by database.movementDao().observeAllMovements().collectAsStateWithLifecycle(initialValue = emptyList())
+    val grazingCircuits by database.grazingCircuitDao().observeActiveCircuits()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val circuitPastures by database.grazingCircuitDao().observeAllMemberships()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val circuitRoles by database.grazingCircuitDao().observeAllRoles()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val herdCircuitAssignments by database.grazingCircuitDao().observeAllHerdAssignments()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val forageObservations by database.forageObservationDao().observeAll()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val fieldRecordDao = remember(database) { database.fieldRecordDao() }
+    val fieldRecords by fieldRecordDao.observeAll()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val paddockPlanDao = remember(database) { database.paddockPlanDao() }
+    val paddockPlans by paddockPlanDao.observeActivePlans()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val paddockPlanNodes by paddockPlanDao.observeAllNodes()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val paddockDividers by paddockPlanDao.observeAllDividers()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val paddockNodeRefs by paddockPlanDao.observeAllNodeRefs()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val paddockRegionLabels by paddockPlanDao.observeAllRegionLabels()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
     val assignmentMap = remember(assignments) {
         assignments.groupBy({ it.waterPointId }, { it.pastureId })
     }
@@ -209,6 +280,12 @@ fun MapScreen(
     val cameraStateRepository = remember(appContext) {
         MapCameraStateRepository(appContext)
     }
+    val helpPreferencesRepository = remember(appContext) { HelpPreferencesRepository(appContext) }
+    var helpPreferences by remember { mutableStateOf(helpPreferencesRepository.get()) }
+    var showOverflowDialog by remember { mutableStateOf(false) }
+    var showHelpDialog by remember { mutableStateOf(false) }
+    var selectedGuideSection by remember { mutableStateOf<FieldGuideSection?>(null) }
+    var transientGuidance by remember { mutableStateOf<String?>(null) }
     var displayPreferences by remember {
         mutableStateOf(displayPreferencesRepository.getPreferences())
     }
@@ -239,8 +316,14 @@ fun MapScreen(
     var selectedHerdId by remember { mutableStateOf<Long?>(null) }
     var focusedHerdId by remember { mutableStateOf<Long?>(null) }
     var selectedMovementId by remember { mutableStateOf<Long?>(null) }
+    var selectedFieldRecordId by remember { mutableStateOf<Long?>(null) }
     var herdManagerPastureFilterId by remember { mutableStateOf<Long?>(null) }
     var showHerdManagerDialog by remember { mutableStateOf(false) }
+    var showCircuitManagerDialog by remember { mutableStateOf(false) }
+    var showCircuitEditorDialog by remember { mutableStateOf(false) }
+    var editingCircuitId by remember { mutableStateOf<Long?>(null) }
+    var showAssignCircuitDialog by remember { mutableStateOf(false) }
+    var showForageObservationDialog by remember { mutableStateOf(false) }
     var showHerdCreateEditDialog by remember { mutableStateOf(false) }
     var herdBeingEdited by remember { mutableStateOf<HerdEntity?>(null) }
     var showPlanMoveDialog by remember { mutableStateOf(false) }
@@ -276,6 +359,43 @@ fun MapScreen(
     var pastureEditNotes by remember { mutableStateOf("") }
     var showPastureDeleteDialog by remember { mutableStateOf(false) }
 
+    var paddockStartAnchor by remember { mutableStateOf<PaddockBoundaryAnchor?>(null) }
+    var paddockRetainedAnchor by remember { mutableStateOf<PaddockBoundaryAnchor?>(null) }
+    var movingPaddockStart by remember { mutableStateOf<Boolean?>(null) }
+    var paddockDraftResult by remember { mutableStateOf<PaddockSplitResult?>(null) }
+    var editingPaddockPlanId by remember { mutableStateOf<Long?>(null) }
+    var addingPaddockDivider by remember { mutableStateOf(false) }
+    var connectingPaddockWaypointId by remember { mutableStateOf<Long?>(null) }
+    var paddockCustomMode by remember { mutableStateOf(false) }
+    val paddockCustomPoints = remember { mutableStateListOf<PaddockNodeDraft>() }
+    var showPaddockModeDialog by remember { mutableStateOf(false) }
+    var showPaddockCustomSaveDialog by remember { mutableStateOf(false) }
+    var showPaddockPlanDialog by remember { mutableStateOf(false) }
+    var showPaddockSaveDialog by remember { mutableStateOf(false) }
+    var showPaddockDeleteDialog by remember { mutableStateOf(false) }
+    var pendingPaddockDividerDelete by remember { mutableStateOf<PaddockDividerEntity?>(null) }
+    var renamingPaddockDivider by remember { mutableStateOf<PaddockDividerEntity?>(null) }
+    var editingPaddockDividerPoints by remember { mutableStateOf<PaddockDividerEntity?>(null) }
+    var showPaddockPointEditor by remember { mutableStateOf(false) }
+    var movingPaddockDraftPointIndex by remember { mutableStateOf<Int?>(null) }
+    var insertingPaddockDraftPointIndex by remember { mutableStateOf<Int?>(null) }
+    val paddockPointEditHistory = remember { mutableStateListOf<List<PaddockNodeDraft>>() }
+    var paddockDividerNameInput by remember { mutableStateOf("") }
+    var renamingPaddockRegionKey by remember { mutableStateOf<String?>(null) }
+    var paddockRegionLabelInput by remember { mutableStateOf("") }
+    var paddockNameInput by remember { mutableStateOf("Paddock Split") }
+    var paddockSideAInput by remember { mutableStateOf("Paddock A") }
+    var paddockSideBInput by remember { mutableStateOf("Paddock B") }
+    var suppressMapClickUntil by remember { mutableLongStateOf(0L) }
+
+    var showFieldRecordEditor by remember { mutableStateOf(false) }
+    var showFieldLedger by remember { mutableStateOf(false) }
+    var editingFieldRecord by remember { mutableStateOf<FieldRecordEntity?>(null) }
+    var fieldDraftCoordinate by remember {
+        mutableStateOf(initialLat to initialLng)
+    }
+    var fieldLocationAccuracy by remember { mutableStateOf<Float?>(null) }
+
     var showWaterEditDialog by remember { mutableStateOf(false) }
     var showWaterDeleteDialog by remember { mutableStateOf(false) }
     var waterEditName by remember { mutableStateOf("") }
@@ -284,14 +404,71 @@ fun MapScreen(
     var movingWaterPoint by remember { mutableStateOf<WaterPointEntity?>(null) }
     var draftWaterLocation by remember { mutableStateOf<LatLng?>(null) }
 
+    fun showContextHint(id: String) {
+        val message = RangeWaterHelpContent.contextualHints[id] ?: return
+        if (!helpPreferences.contextualHintsEnabled || id in helpPreferences.dismissedHintIds) return
+        transientGuidance = message
+        helpPreferencesRepository.dismissHint(id)
+        helpPreferences = helpPreferencesRepository.get()
+    }
+
+    LaunchedEffect(Unit) {
+        transientGuidance = if (!helpPreferences.welcomeSeen) {
+            helpPreferencesRepository.markWelcomeSeen()
+            helpPreferences = helpPreferencesRepository.get()
+            "${RangeWaterHelpContent.WELCOME_TITLE} ${RangeWaterHelpContent.WELCOME_BODY}"
+        } else if (helpPreferences.fieldTipsEnabled) {
+            val tipIndex = helpPreferencesRepository.advanceTip(RangeWaterHelpContent.fieldTips.size)
+            helpPreferences = helpPreferencesRepository.get()
+            "Field tip: ${RangeWaterHelpContent.fieldTips[tipIndex]}"
+        } else {
+            null
+        }
+        if (transientGuidance != null) {
+            val baselineMillis = 3_500
+            val timeoutMillis = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val accessibility = context.getSystemService(AccessibilityManager::class.java)
+                accessibility?.getRecommendedTimeoutMillis(
+                    baselineMillis,
+                    AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS
+                ) ?: baselineMillis
+            } else {
+                baselineMillis
+            }
+            delay(timeoutMillis.toLong())
+            transientGuidance = null
+        }
+    }
+
     val selectedWater = waterPoints.firstOrNull { it.id == selectedWaterId }
     val selectedPasture = pastures.firstOrNull { it.pasture.id == selectedPastureId }
+    val selectedPaddockPlan = paddockPlans.firstOrNull { it.pastureId == selectedPastureId }
     val selectedHerd = herds.firstOrNull { it.id == selectedHerdId }
     val focusedHerd = herds.firstOrNull { it.id == focusedHerdId }
-    val herdFocus = remember(focusedHerd, assignmentMap) {
-        HerdFocusController.derive(focusedHerd, assignmentMap)
+    val focusedCircuitPastureIds = remember(focusedHerd, herdCircuitAssignments, circuitPastures) {
+        val circuitId = herdCircuitAssignments.firstOrNull { it.herdId == focusedHerd?.id }?.circuitId
+        circuitPastures.filter { it.circuitId == circuitId }.map { it.pastureId }.toSet()
+    }
+    val herdFocus = remember(focusedHerd, assignmentMap, focusedCircuitPastureIds) {
+        HerdFocusController.derive(focusedHerd, assignmentMap, focusedCircuitPastureIds)
     }
     val activeMovement = movements.firstOrNull { it.id == selectedMovementId }
+    var selectedPastureRestStatus by remember { mutableStateOf<PastureRestStatus?>(null) }
+    LaunchedEffect(selectedPastureId, herds, movements) {
+        selectedPastureRestStatus = selectedPastureId?.let { pastureId ->
+            withContext(Dispatchers.IO) { database.pastureRestDao().status(pastureId) }
+        }
+    }
+    val selectedPastureLatestForage = remember(selectedPastureId, forageObservations) {
+        forageObservations
+            .filter { it.pastureId == selectedPastureId }
+            .maxWithOrNull(compareBy<PastureForageObservationEntity> { it.observedAt }.thenBy { it.id })
+    }
+    val selectedPastureIsStockpiledWinter = remember(selectedPastureId, circuitRoles) {
+        circuitRoles.any {
+            it.pastureId == selectedPastureId && it.role == SeasonalPastureRole.STOCKPILED_WINTER
+        }
+    }
     val selectedPastureMetrics = remember(selectedPasture, waterPoints, assignmentMap) {
         selectedPasture?.let { pasture ->
             val assignedWater = waterPoints.filter { point ->
@@ -307,6 +484,31 @@ fun MapScreen(
     )
     val effectivePastures = remember(pastures, ephemeralJunctionMoves.toMap()) {
         applyJunctionMovePreview(pastures, ephemeralJunctionMoves)
+    }
+    val resolvedPaddockPlans = remember(
+        paddockPlans,
+        paddockPlanNodes,
+        paddockDividers,
+        paddockNodeRefs,
+        paddockRegionLabels,
+        effectivePastures
+    ) {
+        paddockPlans.mapNotNull { plan ->
+            val pasture = effectivePastures.firstOrNull { it.pasture.id == plan.pastureId }
+                ?: return@mapNotNull null
+            runCatching {
+                PolystrandPlanEngine.resolve(
+                    plan,
+                    paddockPlanNodes.filter { it.planId == plan.id },
+                    paddockDividers.filter { it.planId == plan.id },
+                    paddockNodeRefs.filter { ref ->
+                        ref.dividerId in paddockDividers.filter { it.planId == plan.id }.map { it.id }.toSet()
+                    },
+                    paddockRegionLabels.filter { it.planId == plan.id },
+                    pasture
+                )
+            }.getOrNull()
+        }
     }
     val effectiveJunctionCoordinates = remember(allJunctions, ephemeralJunctionMoves.toMap()) {
         allJunctions.associate { junction ->
@@ -373,6 +575,41 @@ fun MapScreen(
     val mapView = remember { MapView(context).apply { onCreate(Bundle()) } }
     val currentMapInstance by rememberUpdatedState(mapInstance)
 
+    @SuppressLint("MissingPermission")
+    fun captureLastKnownFieldLocation() {
+        val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val best = listOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.PASSIVE_PROVIDER
+        ).mapNotNull { provider -> runCatching { manager.getLastKnownLocation(provider) }.getOrNull() }
+            .maxByOrNull { it.time }
+        if (best == null) {
+            Toast.makeText(context, "No foreground location fix is available. Place the point manually.", Toast.LENGTH_LONG).show()
+        } else {
+            fieldDraftCoordinate = best.latitude to best.longitude
+            fieldLocationAccuracy = best.accuracy.takeIf { best.hasAccuracy() }
+            showFieldRecordEditor = true
+        }
+    }
+
+    val fieldLocationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) captureLastKnownFieldLocation()
+        else Toast.makeText(context, "Location denied. Manual Field Log placement remains available.", Toast.LENGTH_LONG).show()
+    }
+
+    fun useMyFieldLocation() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            captureLastKnownFieldLocation()
+        } else {
+            fieldLocationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }
+
     fun replaceDraft(vertices: List<PastureCoordinate>) {
         draftVertices.clear()
         draftVertices.addAll(vertices)
@@ -387,6 +624,7 @@ fun MapScreen(
         selectedHerdId = null
         focusedHerdId = null
         selectedMovementId = null
+        selectedFieldRecordId = null
         candidateGate = null
         movingGate = null
         draftGateMoveCandidate = null
@@ -551,6 +789,257 @@ fun MapScreen(
 
     fun geometryError(): String? = GeometryValidator.validationError(draftVertices)
 
+    fun precisionDisplayCoordinate(map: MapLibreMap, rawCoordinate: LatLng): LatLng {
+        return when (interactionState) {
+            InteractionState.GATE_PLACEMENT, InteractionState.GATE_MOVING -> {
+                val width = movingGate?.widthMeters ?: GateEntity.WIDTH_14_FT
+                val result = GateSnappingEngine.findCandidateSegmentScreenSpace(
+                    tapPoint = rawCoordinate,
+                    pastures = pastures,
+                    projection = map.projection,
+                    tolerancePx = 36f * context.resources.displayMetrics.density,
+                    gateWidthMeters = width
+                )
+                (result as? GateSnapResult.Snapped)?.candidate?.derivedCoordinate ?: rawCoordinate
+            }
+            InteractionState.PASTURE_DRAWING -> {
+                CornerSnappingEngine.findSnapJunction(
+                    rawCoordinate,
+                    allJunctions,
+                    map.projection,
+                    32f * context.resources.displayMetrics.density
+                )?.let { LatLng(it.latitude, it.longitude) } ?: rawCoordinate
+            }
+            InteractionState.PADDOCK_SPLIT_PLACEMENT -> {
+                selectedPasture?.let { pasture ->
+                    PaddockSplitEngine.nearestBoundaryAnchor(
+                        rawCoordinate.toPastureCoordinate(),
+                        pasture,
+                        screenToleranceMeters(
+                            map,
+                            rawCoordinate,
+                            40f * context.resources.displayMetrics.density
+                        )
+                    )?.coordinate?.toLatLng()
+                } ?: rawCoordinate
+            }
+            InteractionState.FIELD_LOG_PLACEMENT -> rawCoordinate
+            else -> rawCoordinate
+        }
+    }
+
+    fun commitCustomPaddockPoint(map: MapLibreMap, coordinate: LatLng) {
+        val pasture = selectedPasture ?: return
+        val anchor = PaddockSplitEngine.nearestBoundaryAnchor(
+            coordinate.toPastureCoordinate(),
+            pasture,
+            screenToleranceMeters(map, coordinate, 40f * context.resources.displayMetrics.density)
+        )
+        val moveIndex = movingPaddockDraftPointIndex
+        val insertIndex = insertingPaddockDraftPointIndex
+        if (editingPaddockDividerPoints != null && (moveIndex != null || insertIndex != null)) {
+            if (moveIndex != null) {
+                val current = paddockCustomPoints[moveIndex]
+                val replacement = if (current.nodeKind == PaddockPlanNodeKind.BOUNDARY_ANCHOR) {
+                    if (anchor == null) {
+                        Toast.makeText(context, "Boundary endpoints must stay on the pasture boundary", Toast.LENGTH_LONG).show()
+                        return
+                    }
+                    anchor.toNodeDraft().copy(existingNodeId = current.existingNodeId)
+                } else {
+                    val inside = suggestFieldPasture(
+                        coordinate.latitude to coordinate.longitude,
+                        listOf(pasture)
+                    ) == pasture.pasture.id
+                    if (!inside) {
+                        Toast.makeText(context, "Interior points must stay inside the pasture", Toast.LENGTH_LONG).show()
+                        return
+                    }
+                    current.copy(latitude = coordinate.latitude, longitude = coordinate.longitude)
+                }
+                paddockCustomPoints[moveIndex] = replacement
+            } else if (insertIndex != null) {
+                val inside = suggestFieldPasture(
+                    coordinate.latitude to coordinate.longitude,
+                    listOf(pasture)
+                ) == pasture.pasture.id
+                if (!inside || anchor != null) {
+                    Toast.makeText(context, "Place the new waypoint inside the pasture", Toast.LENGTH_LONG).show()
+                    return
+                }
+                paddockCustomPoints.add(
+                    insertIndex,
+                    PaddockNodeDraft(
+                        nodeKind = PaddockPlanNodeKind.INTERIOR_WAYPOINT,
+                        latitude = coordinate.latitude,
+                        longitude = coordinate.longitude
+                    )
+                )
+            }
+            movingPaddockDraftPointIndex = null
+            insertingPaddockDraftPointIndex = null
+            interactionState = InteractionState.ORDINARY
+            showPaddockPointEditor = true
+            return
+        }
+        if (paddockCustomPoints.isEmpty()) {
+            if (anchor == null) {
+                Toast.makeText(context, "Start the custom divider on the pasture boundary", Toast.LENGTH_SHORT).show()
+            } else {
+                paddockCustomPoints += anchor.toNodeDraft()
+                Toast.makeText(context, "Start set. Tap inside for waypoints or tap the boundary to finish.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        if (anchor != null) {
+            paddockCustomPoints += anchor.toNodeDraft()
+            showPaddockCustomSaveDialog = true
+            return
+        }
+        val insideSelectedPasture = suggestFieldPasture(
+            coordinate.latitude to coordinate.longitude,
+            listOf(pasture)
+        ) == pasture.pasture.id
+        if (!insideSelectedPasture) {
+            Toast.makeText(context, "Waypoints must remain inside the selected pasture", Toast.LENGTH_LONG).show()
+            return
+        }
+        paddockCustomPoints += PaddockNodeDraft(
+            nodeKind = PaddockPlanNodeKind.INTERIOR_WAYPOINT,
+            latitude = coordinate.latitude,
+            longitude = coordinate.longitude
+        )
+    }
+
+    fun commitPrecisionPlacement(map: MapLibreMap, coordinate: LatLng) {
+        when (interactionState) {
+            InteractionState.WATER_MOVING -> draftWaterLocation = coordinate
+            InteractionState.WATER_PLACEMENT -> {
+                interactionState = InteractionState.ORDINARY
+                scope.launch {
+                    selectedWaterId = waterDao.insertWithDefaultName(coordinate.latitude, coordinate.longitude)
+                    selectedPastureId = null
+                }
+            }
+            InteractionState.GATE_PLACEMENT, InteractionState.GATE_MOVING -> {
+                val width = movingGate?.widthMeters ?: GateEntity.WIDTH_14_FT
+                when (
+                    val result = GateSnappingEngine.findCandidateSegmentScreenSpace(
+                        tapPoint = coordinate,
+                        pastures = pastures,
+                        projection = map.projection,
+                        tolerancePx = 36f * context.resources.displayMetrics.density,
+                        gateWidthMeters = width
+                    )
+                ) {
+                    is GateSnapResult.Snapped -> if (interactionState == InteractionState.GATE_MOVING) {
+                        draftGateMoveCandidate = result.candidate
+                    } else {
+                        candidateGate = result.candidate
+                    }
+                    GateSnapResult.FenceTooShort -> Toast.makeText(
+                        context,
+                        "Fence segment too short for gate width",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    GateSnapResult.NoFenceInRange -> Toast.makeText(
+                        context,
+                        "Release directly over a fence line",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            InteractionState.PASTURE_DRAWING -> {
+                val snapped = CornerSnappingEngine.findSnapJunction(
+                    coordinate,
+                    allJunctions,
+                    map.projection,
+                    32f * context.resources.displayMetrics.density
+                )
+                when {
+                    snapped != null && draftVertices.none { it.junctionId == snapped.id } -> {
+                        rememberUndoPoint()
+                        draftVertices.add(
+                            PastureCoordinate(
+                                latitude = snapped.latitude,
+                                longitude = snapped.longitude,
+                                elevationMeters = snapped.elevationMeters,
+                                elevationSource = snapped.elevationSource,
+                                verticalDatum = snapped.verticalDatum,
+                                verticalAccuracyMeters = snapped.verticalAccuracyMeters,
+                                elevationCapturedAt = snapped.elevationCapturedAt,
+                                junctionId = snapped.id
+                            )
+                        )
+                        activeSnappedJunction = snapped
+                        selectedVertexIndex = draftVertices.lastIndex
+                        draftRevision++
+                    }
+                    snapped != null -> Toast.makeText(
+                        context,
+                        "That corner is already in this pasture",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    else -> {
+                        rememberUndoPoint()
+                        draftVertices.add(coordinate.toPastureCoordinate())
+                        activeSnappedJunction = null
+                        selectedVertexIndex = draftVertices.lastIndex
+                        draftRevision++
+                    }
+                }
+            }
+            InteractionState.PADDOCK_SPLIT_PLACEMENT -> {
+                if (paddockCustomMode) {
+                    commitCustomPaddockPoint(map, coordinate)
+                    return
+                }
+                val pasture = selectedPasture ?: return
+                val anchor = PaddockSplitEngine.nearestBoundaryAnchor(
+                    coordinate.toPastureCoordinate(),
+                    pasture,
+                    screenToleranceMeters(map, coordinate, 40f * context.resources.displayMetrics.density)
+                )
+                if (anchor == null) {
+                    Toast.makeText(context, "Release directly over the pasture boundary", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val retained = paddockRetainedAnchor
+                val first = paddockStartAnchor
+                if (first == null && retained == null) {
+                    paddockStartAnchor = anchor
+                    paddockDraftResult = null
+                    return
+                }
+                runCatching {
+                    when {
+                        retained != null && movingPaddockStart == true -> PaddockSplitEngine.split(pasture, anchor, retained)
+                        retained != null -> PaddockSplitEngine.split(pasture, retained, anchor)
+                        else -> PaddockSplitEngine.split(pasture, requireNotNull(first), anchor)
+                    }
+                }.onSuccess { result ->
+                    paddockStartAnchor = result.start
+                    paddockDraftResult = result
+                    showPaddockSaveDialog = true
+                }.onFailure { error ->
+                    Toast.makeText(
+                        context,
+                        error.message ?: "That line does not create two valid paddocks",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+            InteractionState.FIELD_LOG_PLACEMENT -> {
+                fieldDraftCoordinate = coordinate.latitude to coordinate.longitude
+                fieldLocationAccuracy = null
+                interactionState = InteractionState.ORDINARY
+                showFieldRecordEditor = true
+            }
+            InteractionState.ORDINARY,
+            InteractionState.PASTURE_EDITING -> Unit
+        }
+    }
+
     // 🪨 BLOCK 2 — VERIFIED LIFECYCLE, MEMORY, AND RENDER BRIDGE
     DisposableEffect(lifecycleOwner, mapView, appContext) {
         var destroyed = false
@@ -627,6 +1116,12 @@ fun MapScreen(
         assignmentMap,
         displayPreferences.coverageScope,
         activeSnappedJunction,
+        paddockPlans,
+        paddockDraftResult,
+        paddockStartAnchor,
+        paddockCustomPoints.toList(),
+        fieldRecords,
+        selectedFieldRecordId,
         mapInstance
     ) {
         pushAllOverlays(
@@ -641,6 +1136,7 @@ fun MapScreen(
             herds = focusedHerds,
             selectedHerdId = selectedHerdId,
             focusedPastureId = herdFocus?.pastureId,
+            focusedPastureIds = herdFocus?.pastureIds.orEmpty(),
             focusColorHex = herdFocus?.colorHex,
             activeMovement = activeMovement,
             draftVertices = draftVertices.toList(),
@@ -648,16 +1144,24 @@ fun MapScreen(
             coverageScope = displayPreferences.coverageScope,
             assignments = assignmentMap,
             sharedJunctionIds = junctionUsageMap.filterValues { it.size > 1 }.keys,
-            activeSnappedJunction = activeSnappedJunction
+            activeSnappedJunction = activeSnappedJunction,
+            resolvedPaddockPlans = resolvedPaddockPlans,
+            selectedPaddockPlanId = selectedPaddockPlan?.id,
+            paddockStartAnchor = paddockStartAnchor,
+            paddockDraftResult = paddockDraftResult,
+            paddockCustomPath = resolvePaddockDraftPath(paddockCustomPoints, selectedPasture),
+            fieldRecords = fieldRecords,
+            selectedFieldRecordId = selectedFieldRecordId
         )
     }
-    LaunchedEffect(waterPoints, pastures, gates, herds, movements, selectedWaterId, selectedPastureId, selectedGateId, selectedHerdId, focusedHerdId, selectedMovementId) {
+    LaunchedEffect(waterPoints, pastures, gates, herds, movements, fieldRecords, selectedWaterId, selectedPastureId, selectedGateId, selectedHerdId, focusedHerdId, selectedMovementId, selectedFieldRecordId) {
         if (selectedWaterId != null && selectedWater == null) selectedWaterId = null
         if (selectedPastureId != null && selectedPasture == null) selectedPastureId = null
         if (selectedGateId != null && gates.none { it.id == selectedGateId }) selectedGateId = null
         if (selectedHerdId != null && selectedHerd == null) selectedHerdId = null
         if (focusedHerdId != null && focusedHerd == null) focusedHerdId = null
         if (selectedMovementId != null && movements.none { it.id == selectedMovementId }) selectedMovementId = null
+        if (selectedFieldRecordId != null && fieldRecords.none { it.id == selectedFieldRecordId }) selectedFieldRecordId = null
         if (selectedWater == null) showAssignPasturesDialog = false
     }
     LaunchedEffect(interactionState) {
@@ -723,14 +1227,86 @@ fun MapScreen(
         pastureEditMode,
         allJunctions,
         pastures,
-        movingGate
+        movingGate,
+        selectedPasture,
+        paddockStartAnchor
     ) {
         val map = mapInstance
         if (map == null) {
             onDispose { }
         } else {
             val listener = MapLibreMap.OnMapClickListener { coordinate ->
+                if (SystemClock.uptimeMillis() < suppressMapClickUntil) {
+                    return@OnMapClickListener true
+                }
                 when (interactionState) {
+                    InteractionState.FIELD_LOG_PLACEMENT -> {
+                        fieldDraftCoordinate = coordinate.latitude to coordinate.longitude
+                        fieldLocationAccuracy = null
+                        interactionState = InteractionState.ORDINARY
+                        showFieldRecordEditor = true
+                    }
+                    InteractionState.PADDOCK_SPLIT_PLACEMENT -> {
+                        if (paddockCustomMode) {
+                            commitCustomPaddockPoint(map, coordinate)
+                            return@OnMapClickListener true
+                        }
+                        val pasture = selectedPasture
+                        if (pasture == null) {
+                            interactionState = InteractionState.ORDINARY
+                        } else {
+                            val anchor = PaddockSplitEngine.nearestBoundaryAnchor(
+                                tap = coordinate.toPastureCoordinate(),
+                                pasture = pasture,
+                                toleranceMeters = screenToleranceMeters(
+                                    map,
+                                    coordinate,
+                                    40f * context.resources.displayMetrics.density
+                                )
+                            )
+                            if (anchor == null) {
+                                Toast.makeText(context, "Tap directly on the pasture boundary", Toast.LENGTH_SHORT).show()
+                            } else if (paddockStartAnchor == null) {
+                                val retained = paddockRetainedAnchor
+                                if (retained == null) {
+                                    paddockStartAnchor = anchor
+                                    paddockDraftResult = null
+                                    Toast.makeText(context, "First endpoint set. Tap the opposite boundary.", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    runCatching {
+                                        if (movingPaddockStart == true) {
+                                            PaddockSplitEngine.split(pasture, anchor, retained)
+                                        } else {
+                                            PaddockSplitEngine.split(pasture, retained, anchor)
+                                        }
+                                    }.onSuccess { result ->
+                                        paddockStartAnchor = result.start
+                                        paddockDraftResult = result
+                                        showPaddockSaveDialog = true
+                                    }.onFailure { error ->
+                                        Toast.makeText(
+                                            context,
+                                            error.message ?: "That line does not create two valid paddocks",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            } else {
+                                runCatching {
+                                    PaddockSplitEngine.split(pasture, requireNotNull(paddockStartAnchor), anchor)
+                                }.onSuccess { result ->
+                                    paddockDraftResult = result
+                                    showPaddockSaveDialog = true
+                                }.onFailure { error ->
+                                    Toast.makeText(
+                                        context,
+                                        error.message ?: "That line does not create two valid paddocks",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        }
+                    }
                     InteractionState.GATE_PLACEMENT -> {
                         when (
                             val result = GateSnappingEngine.findCandidateSegmentScreenSpace(
@@ -919,6 +1495,7 @@ fun MapScreen(
                             selectedPastureId = null
                             selectedHerdId = null
                             selectedMovementId = null
+                            selectedFieldRecordId = null
                         } else {
                             val waterHit = queryFeaturesNear(
                                 map,
@@ -932,6 +1509,7 @@ fun MapScreen(
                                 selectedGateId = null
                                 selectedHerdId = null
                                 selectedMovementId = null
+                                selectedFieldRecordId = null
                             } else {
                                 val herdHit = queryHerdFeatureAt(map, screenPoint)
                                 if (herdHit != null) {
@@ -946,8 +1524,21 @@ fun MapScreen(
                                     selectedWaterId = null
                                     selectedPastureId = null
                                     selectedMovementId = null
+                                    selectedFieldRecordId = null
                                 } else {
-                                    val pastureHit = map.queryRenderedFeatures(
+                                    val fieldHit = map.queryRenderedFeatures(
+                                        screenPoint,
+                                        MapConfig.LAYER_FIELD_RECORDS
+                                    ).firstOrNull()
+                                    if (fieldHit != null) {
+                                        selectedFieldRecordId = fieldHit.getNumberProperty("id").toLong()
+                                        selectedPastureId = null
+                                        selectedWaterId = null
+                                        selectedGateId = null
+                                        selectedHerdId = null
+                                        selectedMovementId = null
+                                    } else {
+                                        val pastureHit = map.queryRenderedFeatures(
                                         screenPoint,
                                         MapConfig.LAYER_PASTURE_FILL
                                     ).firstOrNull()
@@ -956,6 +1547,8 @@ fun MapScreen(
                                     selectedGateId = null
                                     selectedHerdId = null
                                     selectedMovementId = null
+                                        selectedFieldRecordId = null
+                                    }
                                 }
                             }
                         }
@@ -965,6 +1558,69 @@ fun MapScreen(
             }
             map.addOnMapClickListener(listener)
             onDispose { map.removeOnMapClickListener(listener) }
+        }
+    }
+
+    // A press-and-hold exposes the exact hidden map coordinate without changing the
+    // coordinate that the existing placement and snapping pipelines persist.
+    DisposableEffect(mapView, mapInstance, interactionState) {
+        val precisionMap = mapInstance
+        val supported = interactionState == InteractionState.WATER_PLACEMENT ||
+            interactionState == InteractionState.WATER_MOVING ||
+            interactionState == InteractionState.PASTURE_DRAWING ||
+            interactionState == InteractionState.GATE_PLACEMENT ||
+            interactionState == InteractionState.GATE_MOVING ||
+            interactionState == InteractionState.PADDOCK_SPLIT_PLACEMENT ||
+            interactionState == InteractionState.FIELD_LOG_PLACEMENT
+        if (precisionMap == null || !supported) {
+            onDispose { }
+        } else {
+            val magnifier = PrecisionLoupe.create(mapView)
+            var showing = false
+
+            fun showLoupe(event: MotionEvent) {
+                val raw = precisionMap.projection.fromScreenLocation(PointF(event.x, event.y))
+                val displayed = precisionDisplayCoordinate(precisionMap, raw)
+                val source = precisionMap.projection.toScreenLocation(displayed)
+                magnifier?.show(source.x, source.y, event.x, event.y)
+            }
+
+            val detector = GestureDetector(
+                context,
+                object : GestureDetector.SimpleOnGestureListener() {
+                    override fun onDown(event: MotionEvent): Boolean = true
+                    override fun onLongPress(event: MotionEvent) {
+                        showing = true
+                        precisionMap.uiSettings.isScrollGesturesEnabled = false
+                        showLoupe(event)
+                        showContextHint("precision_loupe")
+                    }
+                }
+            )
+            val touchListener = android.view.View.OnTouchListener { _, event ->
+                detector.onTouchEvent(event)
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> if (showing) showLoupe(event)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (showing && event.actionMasked == MotionEvent.ACTION_UP) {
+                            val raw = precisionMap.projection.fromScreenLocation(PointF(event.x, event.y))
+                            val accepted = precisionDisplayCoordinate(precisionMap, raw)
+                            suppressMapClickUntil = SystemClock.uptimeMillis() + 500L
+                            commitPrecisionPlacement(precisionMap, accepted)
+                        }
+                        if (showing) magnifier?.dismiss()
+                        precisionMap.uiSettings.isScrollGesturesEnabled = true
+                        showing = false
+                    }
+                }
+                false
+            }
+            mapView.setOnTouchListener(touchListener)
+            onDispose {
+                magnifier?.dismiss()
+                precisionMap.uiSettings.isScrollGesturesEnabled = true
+                mapView.setOnTouchListener(null)
+            }
         }
     }
 
@@ -985,7 +1641,23 @@ fun MapScreen(
             onDispose { }
         } else {
             var dragIndex: Int? = null
+            val magnifier = PrecisionLoupe.create(mapView)
+            var loupeShowing = false
+            val loupeDetector = GestureDetector(
+                context,
+                object : GestureDetector.SimpleOnGestureListener() {
+                    override fun onDown(event: MotionEvent): Boolean = true
+                    override fun onLongPress(event: MotionEvent) {
+                        if (dragIndex != null) {
+                            loupeShowing = true
+                            magnifier?.show(event.x, event.y, event.x, event.y)
+                            showContextHint("precision_loupe")
+                        }
+                    }
+                }
+            )
             val touchListener = android.view.View.OnTouchListener { _, event ->
+                loupeDetector.onTouchEvent(event)
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         val hit = queryFeaturesNear(
@@ -1026,6 +1698,7 @@ fun MapScreen(
                             draftVertices[index] = movedCoordinate
                             existing.junctionId?.let { ephemeralJunctionMoves[it] = movedCoordinate }
                             draftRevision++
+                            if (loupeShowing) magnifier?.show(event.x, event.y, event.x, event.y)
                             true
                         }
                     }
@@ -1050,6 +1723,8 @@ fun MapScreen(
                                 }
                             }
                             dragIndex = null
+                            if (loupeShowing) magnifier?.dismiss()
+                            loupeShowing = false
                             approvedSharedMoveJunctionId = null
                             map.uiSettings.isScrollGesturesEnabled = true
                             true
@@ -1060,6 +1735,7 @@ fun MapScreen(
             }
             mapView.setOnTouchListener(touchListener)
             onDispose {
+                magnifier?.dismiss()
                 mapView.setOnTouchListener(null)
                 map.uiSettings.isScrollGesturesEnabled = true
             }
@@ -1115,6 +1791,7 @@ fun MapScreen(
                                 herds = focusedHerds,
                                 selectedHerdId = selectedHerdId,
                                 focusedPastureId = herdFocus?.pastureId,
+                                focusedPastureIds = herdFocus?.pastureIds.orEmpty(),
                                 focusColorHex = herdFocus?.colorHex,
                                 activeMovement = activeMovement,
                                 draftVertices = draftVertices.toList(),
@@ -1122,7 +1799,14 @@ fun MapScreen(
                                 coverageScope = displayPreferences.coverageScope,
                                 assignments = assignmentMap,
                                 sharedJunctionIds = junctionUsageMap.filterValues { it.size > 1 }.keys,
-                                activeSnappedJunction = activeSnappedJunction
+                                activeSnappedJunction = activeSnappedJunction,
+                                resolvedPaddockPlans = resolvedPaddockPlans,
+                                selectedPaddockPlanId = selectedPaddockPlan?.id,
+                                paddockStartAnchor = paddockStartAnchor,
+                                paddockDraftResult = paddockDraftResult,
+                                paddockCustomPath = resolvePaddockDraftPath(paddockCustomPoints, selectedPasture),
+                                fieldRecords = fieldRecords,
+                                selectedFieldRecordId = selectedFieldRecordId
                             )
                             isMapStyleReady = true
                         }
@@ -1145,14 +1829,18 @@ fun MapScreen(
             interactionState = interactionState,
             coverageMode = displayPreferences.coverageMode,
             pastureFillEnabled = displayPreferences.pastureFillEnabled,
-            focusedHerdName = focusedHerd?.takeIf { herdFocus != null }?.name,
+            focusedHerdName = focusedHerd?.takeIf { herdFocus != null }?.let { herd ->
+                val circuitId = herdCircuitAssignments.firstOrNull { it.herdId == herd.id }?.circuitId
+                val circuitName = grazingCircuits.firstOrNull { it.id == circuitId }?.name
+                if (circuitName == null) herd.name else "${herd.name} • $circuitName"
+            },
             focusedHerdColorHex = focusedHerd?.takeIf { herdFocus != null }?.markerColorHex,
             onModeSelected = { mode ->
                 activeMode = mode
                 mapInstance?.let { applyMapMode(it, mode) }
             },
             onLayersClick = { showLayersDialog = true },
-            onDataClick = { showDataSafetyDialog = true },
+            onDataClick = { showOverflowDialog = true },
             onHerdsClick = {
                 herdManagerPastureFilterId = null
                 showHerdManagerDialog = true
@@ -1187,6 +1875,7 @@ fun MapScreen(
                     ) { Text("Add Water", fontSize = 12.sp, maxLines = 1) }
                     Button(
                         onClick = {
+                            showContextHint("draw_pasture")
                             interactionState = InteractionState.PASTURE_DRAWING
                             selectedWaterId = null
                             selectedPastureId = null
@@ -1310,6 +1999,90 @@ fun MapScreen(
                             interactionState = InteractionState.ORDINARY
                         }
                     }
+                }
+            )
+        }
+
+        if (interactionState == InteractionState.PADDOCK_SPLIT_PLACEMENT) {
+            PaddockPlacementControls(
+                text = if (paddockCustomMode) {
+                    if (movingPaddockDraftPointIndex != null) {
+                        "Tap the new location for this point"
+                    } else if (insertingPaddockDraftPointIndex != null) {
+                        "Tap inside the pasture to add the waypoint"
+                    } else if (connectingPaddockWaypointId != null && paddockCustomPoints.size == 1) {
+                        "Shared junction selected • Tap inside for waypoints or tap the boundary to finish"
+                    } else if (paddockCustomPoints.isEmpty()) {
+                        "Tap the first endpoint on the pasture boundary"
+                    } else {
+                        "Tap inside to add a waypoint • Tap the boundary to finish"
+                    }
+                } else if (paddockStartAnchor == null) {
+                    if (paddockRetainedAnchor == null) {
+                        "Tap the first endpoint on the pasture boundary"
+                    } else {
+                        "Tap a new ${if (movingPaddockStart == true) "start" else "end"} endpoint"
+                    }
+                } else {
+                    "Tap the second endpoint on another boundary segment"
+                },
+                canUndo = if (paddockCustomMode) {
+                    if (editingPaddockDividerPoints != null &&
+                        (movingPaddockDraftPointIndex != null || insertingPaddockDraftPointIndex != null)
+                    ) {
+                        false
+                    } else {
+                        paddockCustomPoints.size > if (connectingPaddockWaypointId == null) 0 else 1
+                    }
+                }
+                    else paddockStartAnchor != null || paddockDraftResult != null,
+                onUndo = {
+                    if (paddockCustomMode) {
+                        val retainedPointCount = if (connectingPaddockWaypointId == null) 0 else 1
+                        if (paddockCustomPoints.size > retainedPointCount) {
+                            paddockCustomPoints.removeAt(paddockCustomPoints.lastIndex)
+                        }
+                    } else {
+                        paddockDraftResult = null
+                        if (paddockRetainedAnchor == null) paddockStartAnchor = null
+                    }
+                },
+                onCancel = {
+                    if (editingPaddockDividerPoints != null &&
+                        (movingPaddockDraftPointIndex != null || insertingPaddockDraftPointIndex != null)
+                    ) {
+                        if (paddockPointEditHistory.isNotEmpty()) {
+                            val snapshot = paddockPointEditHistory.removeAt(paddockPointEditHistory.lastIndex)
+                            paddockCustomPoints.clear()
+                            paddockCustomPoints.addAll(snapshot)
+                        }
+                        movingPaddockDraftPointIndex = null
+                        insertingPaddockDraftPointIndex = null
+                        interactionState = InteractionState.ORDINARY
+                        showPaddockPointEditor = true
+                        return@PaddockPlacementControls
+                    }
+                    paddockStartAnchor = null
+                    paddockRetainedAnchor = null
+                    movingPaddockStart = null
+                    paddockDraftResult = null
+                    editingPaddockPlanId = null
+                    addingPaddockDivider = false
+                    connectingPaddockWaypointId = null
+                    paddockCustomMode = false
+                    paddockCustomPoints.clear()
+                    interactionState = InteractionState.ORDINARY
+                }
+            )
+        }
+
+        if (interactionState == InteractionState.FIELD_LOG_PLACEMENT) {
+            BottomInstruction(
+                text = "Tap or press-and-hold the exact Field Log point",
+                action = "Cancel",
+                onAction = {
+                    interactionState = InteractionState.ORDINARY
+                    showFieldRecordEditor = true
                 }
             )
         }
@@ -1453,6 +2226,7 @@ fun MapScreen(
                         showWaterEditDialog = true
                     },
                     onAssignPastures = {
+                        showContextHint("water_assignment")
                         assignmentDraftIds.clear()
                         assignmentDraftIds.addAll(assignmentMap[point.id].orEmpty())
                         showAssignPasturesDialog = true
@@ -1467,8 +2241,16 @@ fun MapScreen(
                 PastureInspectionCard(
                     pasture = pasture,
                     metrics = selectedPastureMetrics ?: return@let,
+                    restStatus = selectedPastureRestStatus,
+                    latestForageObservation = selectedPastureLatestForage,
+                    isStockpiledWinter = selectedPastureIsStockpiledWinter,
+                    paddockPlan = selectedPaddockPlan,
+                    paddockResult = selectedPaddockPlan?.let { plan ->
+                        resolvedPaddockPlans.firstOrNull { it.plan.id == plan.id }
+                    },
                     onClose = { selectedPastureId = null },
                     onAddGate = {
+                        showContextHint("add_gate")
                         candidateGate = null
                         selectedGateId = null
                         interactionState = InteractionState.GATE_PLACEMENT
@@ -1478,7 +2260,30 @@ fun MapScreen(
                         pastureEditNotes = pasture.pasture.notes
                         showPastureDetailsDialog = true
                     },
+                    onRecordForage = {
+                        showContextHint("record_forage")
+                        showForageObservationDialog = true
+                    },
+                    onPaddockPlan = {
+                        showContextHint("paddock_split")
+                        if (selectedPaddockPlan != null) {
+                            showPaddockPlanDialog = true
+                        } else {
+                            editingPaddockPlanId = null
+                            addingPaddockDivider = false
+                            connectingPaddockWaypointId = null
+                            paddockStartAnchor = null
+                            paddockRetainedAnchor = null
+                            movingPaddockStart = null
+                            paddockDraftResult = null
+                            paddockNameInput = "${pasture.pasture.name} Split"
+                            paddockSideAInput = "Paddock A"
+                            paddockSideBInput = "Paddock B"
+                            showPaddockModeDialog = true
+                        }
+                    },
                     onEditBoundary = {
+                        showContextHint("edit_boundary")
                         interactionState = InteractionState.PASTURE_EDITING
                         replaceDraft(pasture.orderedCoordinates())
                         undoSnapshots.clear()
@@ -1526,14 +2331,29 @@ fun MapScreen(
                 color = Color(0xFF1E1E1E)
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(herd.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            herd.name,
+                            modifier = Modifier.weight(1f),
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                         Text(
                             "${herd.quantity} ${if (herd.countUnit == CountUnit.PAIRS) "Pairs" else "Head"}",
                             color = Color(android.graphics.Color.parseColor(herd.markerColorHex)),
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
                         )
+                        TextButton(
+                            onClick = { selectedHerdId = null },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text("Close", color = Color.LightGray, fontSize = 12.sp)
+                        }
                     }
                     Text(herd.stockClass.displayName, color = Color.LightGray, fontSize = 12.sp)
                     val detailParts = buildList {
@@ -1549,6 +2369,36 @@ fun MapScreen(
                     val location = pastures.find { it.pasture.id == herd.currentPastureId }?.pasture?.name
                         ?: herd.locationKind.name
                     Text("Location: $location", color = Color(0xFF00E5FF), fontSize = 12.sp)
+                    val assignedCircuitId = herdCircuitAssignments.firstOrNull { it.herdId == herd.id }?.circuitId
+                    val assignedCircuit = grazingCircuits.firstOrNull { it.id == assignedCircuitId }
+                    val assignedCircuitMembers = circuitPastures
+                        .filter { it.circuitId == assignedCircuitId }
+                        .sortedBy { it.sequence }
+                    val circuitPosition = assignedCircuitMembers.indexOfFirst { it.pastureId == herd.currentPastureId }
+                    Text(
+                        "Grazing Circuit: ${assignedCircuit?.name ?: "None"}",
+                        color = Color(0xFFFFD54F),
+                        fontSize = 12.sp
+                    )
+                    if (assignedCircuit != null) {
+                        Text(
+                            if (circuitPosition >= 0) {
+                                "${assignedCircuitMembers.size} pastures • Current position ${circuitPosition + 1}"
+                            } else {
+                                "${assignedCircuitMembers.size} pastures"
+                            },
+                            color = Color.LightGray,
+                            fontSize = 11.sp
+                        )
+                        if (herd.locationKind == HerdLocationKind.PASTURE && circuitPosition < 0) {
+                            Text(
+                                "This herd is currently outside its assigned Grazing Circuit.",
+                                color = Color(0xFFFF9100),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
                     if (herd.notes.isNotBlank()) Text(herd.notes, color = Color.Gray, fontSize = 11.sp)
                     if (herd.locationKind == HerdLocationKind.PASTURE && herd.currentPastureId != null) {
                         val focusActive = focusedHerdId == herd.id
@@ -1570,7 +2420,10 @@ fun MapScreen(
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Button(
-                            onClick = { showPlanMoveDialog = true },
+                            onClick = {
+                                showContextHint("herd_movement")
+                                showPlanMoveDialog = true
+                            },
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 3.dp, vertical = 6.dp)
                         ) { Text("Move", fontSize = 11.sp) }
@@ -1585,6 +2438,11 @@ fun MapScreen(
                             contentPadding = PaddingValues(horizontal = 3.dp, vertical = 6.dp)
                         ) { Text("History", fontSize = 11.sp) }
                         OutlinedButton(
+                            onClick = { showAssignCircuitDialog = true },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 3.dp, vertical = 6.dp)
+                        ) { Text("Circuit", fontSize = 10.sp) }
+                        OutlinedButton(
                             onClick = { showArchiveHerdConfirmDialog = true },
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 3.dp, vertical = 6.dp)
@@ -1594,7 +2452,881 @@ fun MapScreen(
             }
         }
 
+        if (!showPaddockSaveDialog && !showPaddockCustomSaveDialog && !showPaddockModeDialog &&
+            !showPaddockPlanDialog && !showPaddockPointEditor
+        ) {
+            transientGuidance?.let { message ->
+                GuidanceBanner(message, onDismiss = { transientGuidance = null })
+            }
+        }
         ActiveAttribution(activeMode, currentZoom)
+    }
+
+    if (showOverflowDialog) {
+        AlertDialog(
+            onDismissRequest = { showOverflowDialog = false },
+            title = { Text("RangeWater Menu") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            val target = mapInstance?.cameraPosition?.target
+                            fieldDraftCoordinate = (target?.latitude ?: initialLat) to (target?.longitude ?: initialLng)
+                            fieldLocationAccuracy = null
+                            editingFieldRecord = null
+                            showOverflowDialog = false
+                            showFieldRecordEditor = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Field Log") }
+                    OutlinedButton(
+                        onClick = { showOverflowDialog = false; showFieldLedger = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Field Ledger") }
+                    Button(
+                        onClick = { showOverflowDialog = false; showHelpDialog = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Help & Field Guide") }
+                    OutlinedButton(
+                        onClick = {
+                            showOverflowDialog = false
+                            showContextHint("data_safety")
+                            showDataSafetyDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Data Safety & Backups") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showOverflowDialog = false }) { Text("Close") } }
+        )
+    }
+
+    if (showFieldRecordEditor) {
+        val suggestedPastureId = suggestFieldPasture(fieldDraftCoordinate, effectivePastures)
+        FieldRecordEditorDialog(
+            coordinate = fieldDraftCoordinate,
+            accuracyMeters = fieldLocationAccuracy,
+            pastures = effectivePastures,
+            suggestedPastureId = suggestedPastureId,
+            editing = editingFieldRecord,
+            onPlaceOnMap = {
+                showFieldRecordEditor = false
+                interactionState = InteractionState.FIELD_LOG_PLACEMENT
+            },
+            onUseMyLocation = { useMyFieldLocation() },
+            onDismiss = {
+                showFieldRecordEditor = false
+                editingFieldRecord = null
+            },
+            onSave = { type, note, pastureId, taskStatus, observedAt ->
+                val existing = editingFieldRecord
+                val now = System.currentTimeMillis()
+                val completedAt = if (type == FieldRecordType.TASK && taskStatus == FieldTaskStatus.COMPLETED) {
+                    existing?.completedAt ?: now
+                } else null
+                val record = FieldRecordEntity(
+                    id = existing?.id ?: 0,
+                    recordType = type,
+                    note = note,
+                    latitude = fieldDraftCoordinate.first,
+                    longitude = fieldDraftCoordinate.second,
+                    pastureId = pastureId,
+                    taskStatus = taskStatus.takeIf { type == FieldRecordType.TASK },
+                    observedAt = observedAt,
+                    createdAt = existing?.createdAt ?: now,
+                    updatedAt = now,
+                    completedAt = completedAt,
+                    archivedAt = existing?.archivedAt
+                )
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            if (existing == null) fieldRecordDao.create(record) else fieldRecordDao.edit(record, now)
+                        }
+                    }.onSuccess {
+                        showFieldRecordEditor = false
+                        editingFieldRecord = null
+                        interactionState = InteractionState.ORDINARY
+                        Toast.makeText(context, "Field record saved", Toast.LENGTH_SHORT).show()
+                    }.onFailure { error ->
+                        Toast.makeText(context, error.message ?: "Could not save Field Log", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        )
+    }
+
+    if (showFieldLedger) {
+        FieldLedgerDialog(
+            records = fieldRecords,
+            pastures = effectivePastures,
+            onSelect = { record ->
+                showFieldLedger = false
+                selectedFieldRecordId = record.id
+                mapInstance?.animateCamera(
+                    CameraUpdateFactory.newLatLngZoom(LatLng(record.latitude, record.longitude), 18.0),
+                    500
+                )
+            },
+            onDismiss = { showFieldLedger = false }
+        )
+    }
+
+    fieldRecords.firstOrNull { it.id == selectedFieldRecordId }?.let { record ->
+        val pastureName = effectivePastures.firstOrNull { it.pasture.id == record.pastureId }?.pasture?.name
+        AlertDialog(
+            onDismissRequest = { selectedFieldRecordId = null },
+            title = { Text(record.recordType.displayName()) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(record.note)
+                    Text(pastureName ?: "No pasture association", color = Color.Gray, fontSize = 12.sp)
+                    Text(
+                        String.format(Locale.US, "Lat %.6f • Lng %.6f", record.latitude, record.longitude),
+                        color = Color.Gray,
+                        fontSize = 11.sp
+                    )
+                    record.taskStatus?.let { status ->
+                        Text("Task: ${status.name.lowercase().replaceFirstChar { it.titlecase(Locale.US) }}")
+                    }
+                    if (record.archivedAt == null) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    editingFieldRecord = record
+                                    fieldDraftCoordinate = record.latitude to record.longitude
+                                    fieldLocationAccuracy = null
+                                    selectedFieldRecordId = null
+                                    showFieldRecordEditor = true
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Edit") }
+                            if (record.recordType == FieldRecordType.TASK) {
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            runCatching {
+                                                withContext(Dispatchers.IO) {
+                                                    if (record.taskStatus == FieldTaskStatus.COMPLETED) {
+                                                        fieldRecordDao.reopenTask(record.id)
+                                                    } else {
+                                                        fieldRecordDao.completeTask(record.id)
+                                                    }
+                                                }
+                                            }.onFailure { error ->
+                                                Toast.makeText(context, error.message ?: "Task update failed", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text(if (record.taskStatus == FieldTaskStatus.COMPLETED) "Reopen" else "Complete") }
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { fieldRecordDao.archive(record.id) } }
+                                        .onSuccess { selectedFieldRecordId = null }
+                                        .onFailure { error ->
+                                            Toast.makeText(context, error.message ?: "Archive failed", Toast.LENGTH_LONG).show()
+                                        }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Archive", color = Color.Red) }
+                    } else {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { fieldRecordDao.reactivate(record.id) } }
+                                        .onSuccess { selectedFieldRecordId = null; showFieldLedger = true }
+                                        .onFailure { error ->
+                                            Toast.makeText(context, error.message ?: "Reactivation failed", Toast.LENGTH_LONG).show()
+                                        }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Reactivate") }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { selectedFieldRecordId = null }) { Text("Close") } }
+        )
+    }
+
+    if (showHelpDialog) {
+        RangeWaterHelpDialog(
+            preferences = helpPreferences,
+            selectedSection = selectedGuideSection,
+            onSelectSection = { selectedGuideSection = it },
+            onFieldTipsChanged = { enabled ->
+                helpPreferencesRepository.setFieldTipsEnabled(enabled)
+                helpPreferences = helpPreferencesRepository.get()
+            },
+            onContextualHintsChanged = { enabled ->
+                helpPreferencesRepository.setContextualHintsEnabled(enabled)
+                helpPreferences = helpPreferencesRepository.get()
+            },
+            onReplayWelcome = {
+                helpPreferencesRepository.replayWelcome()
+                helpPreferences = helpPreferencesRepository.get()
+                transientGuidance = "${RangeWaterHelpContent.WELCOME_TITLE} ${RangeWaterHelpContent.WELCOME_BODY}"
+                showHelpDialog = false
+            },
+            onResetHints = {
+                helpPreferencesRepository.resetHints()
+                helpPreferences = helpPreferencesRepository.get()
+                Toast.makeText(context, "Contextual hints reset", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = {
+                selectedGuideSection = null
+                showHelpDialog = false
+            }
+        )
+    }
+
+    if (showPaddockModeDialog) {
+        AlertDialog(
+            onDismissRequest = { showPaddockModeDialog = false },
+            title = { Text("Place Polystrand Divider") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Choose an acreage-balanced straight suggestion or route around obstacles with custom waypoints.")
+                    Button(
+                        onClick = {
+                            connectingPaddockWaypointId = null
+                            paddockCustomMode = false
+                            paddockCustomPoints.clear()
+                            showPaddockModeDialog = false
+                            interactionState = InteractionState.PADDOCK_SPLIT_PLACEMENT
+                            val pasture = selectedPasture
+                            if (pasture != null) {
+                                scope.launch {
+                                    runCatching {
+                                        withContext(Dispatchers.Default) {
+                                            PaddockEqualAreaSuggester.suggest(pasture)
+                                        }
+                                    }.onSuccess { suggestion ->
+                                        paddockStartAnchor = suggestion.start
+                                        paddockDraftResult = suggestion
+                                        showPaddockSaveDialog = true
+                                    }.onFailure { error ->
+                                        Toast.makeText(
+                                            context,
+                                            error.message ?: "No valid straight suggestion is available",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Assisted Equal Area") }
+                    OutlinedButton(
+                        onClick = {
+                            connectingPaddockWaypointId = null
+                            paddockCustomMode = true
+                            paddockCustomPoints.clear()
+                            paddockStartAnchor = null
+                            paddockDraftResult = null
+                            showPaddockModeDialog = false
+                            interactionState = InteractionState.PADDOCK_SPLIT_PLACEMENT
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Custom Waypoints") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPaddockModeDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showPaddockCustomSaveDialog && paddockCustomPoints.size >= 2 && selectedPasture != null) {
+        AlertDialog(
+            onDismissRequest = {
+                showPaddockCustomSaveDialog = false
+                if (paddockCustomPoints.lastOrNull()?.nodeKind == PaddockPlanNodeKind.BOUNDARY_ANCHOR) {
+                    paddockCustomPoints.removeAt(paddockCustomPoints.lastIndex)
+                }
+            },
+            title = { Text(if (editingPaddockPlanId == null) "Save Polystrand Plan" else "Add Custom Divider") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = paddockNameInput,
+                        onValueChange = { paddockNameInput = it },
+                        label = { Text(if (editingPaddockPlanId == null) "Plan and divider name" else "Divider name") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("${paddockCustomPoints.size - 2} interior ${if (paddockCustomPoints.size == 3) "waypoint" else "waypoints"}")
+                    Text(
+                        "The complete active plan must validate before this saves. Cancel or a failed save changes no ranch record.",
+                        color = Color(0xFFFFB74D),
+                        fontSize = 12.sp
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val planId = editingPaddockPlanId
+                    val pastureId = selectedPasture.pasture.id
+                    val points = paddockCustomPoints.toList()
+                    scope.launch {
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                if (planId == null) {
+                                    paddockPlanDao.createWithDivider(
+                                        pastureId,
+                                        paddockNameInput,
+                                        paddockNameInput,
+                                        points
+                                    )
+                                } else if (connectingPaddockWaypointId != null) {
+                                    paddockPlanDao.connectWaypointWithNewDivider(
+                                        requireNotNull(connectingPaddockWaypointId),
+                                        paddockNameInput,
+                                        points
+                                    )
+                                } else {
+                                    paddockPlanDao.addDivider(planId, paddockNameInput, points)
+                                }
+                            }
+                        }.onSuccess {
+                            showPaddockCustomSaveDialog = false
+                            paddockCustomPoints.clear()
+                            paddockCustomMode = false
+                            addingPaddockDivider = false
+                            connectingPaddockWaypointId = null
+                            editingPaddockPlanId = null
+                            interactionState = InteractionState.ORDINARY
+                            Toast.makeText(context, "Polystrand divider saved", Toast.LENGTH_SHORT).show()
+                        }.onFailure { error ->
+                            Toast.makeText(context, error.message ?: "Divider is not valid", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showPaddockCustomSaveDialog = false
+                    if (paddockCustomPoints.lastOrNull()?.nodeKind == PaddockPlanNodeKind.BOUNDARY_ANCHOR) {
+                        paddockCustomPoints.removeAt(paddockCustomPoints.lastIndex)
+                    }
+                }) { Text("Back") }
+            }
+        )
+    }
+
+    if (showPaddockPlanDialog && selectedPaddockPlan != null) {
+        val plan = selectedPaddockPlan
+        val result = resolvedPaddockPlans.firstOrNull { it.plan.id == plan.id }
+        val planDividers = paddockDividers.filter { it.planId == plan.id }.sortedBy { it.sequence }
+        val activeDividerIds = planDividers.filter { it.archivedAt == null }.map { it.id }.toSet()
+        val activeNodeIds = paddockNodeRefs.filter { it.dividerId in activeDividerIds }.map { it.nodeId }.toSet()
+        val privateWaypoints = paddockPlanNodes.filter {
+            it.planId == plan.id &&
+                it.id in activeNodeIds &&
+                it.nodeKind == PaddockPlanNodeKind.INTERIOR_WAYPOINT
+        }
+        AlertDialog(
+            onDismissRequest = { showPaddockPlanDialog = false },
+            title = { Text(plan.name) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (result == null) {
+                        Text("This plan cannot be drawn against the current pasture boundary.", color = Color.Red)
+                    } else {
+                        result.regions.forEach { region ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    String.format(Locale.US, "%s: %.1f acres", region.label, region.acreage),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = {
+                                    renamingPaddockRegionKey = region.key
+                                    paddockRegionLabelInput = region.label
+                                }) { Text("Rename", fontSize = 10.sp) }
+                            }
+                        }
+                        Text(
+                            String.format(Locale.US, "Parent pasture: %.1f acres (map estimate)", result.parentAcreage),
+                            color = Color.Gray,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            "${result.dividers.size} active ${if (result.dividers.size == 1) "divider" else "dividers"}",
+                            color = Color.LightGray,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Text(
+                        "Temporary paddock plan only. This does not change the pasture boundary or prove fence installation.",
+                        color = Color(0xFFFFB74D),
+                        fontSize = 12.sp
+                    )
+                    OutlinedButton(
+                        enabled = result != null,
+                        onClick = {
+                            connectingPaddockWaypointId = null
+                            paddockNameInput = "Divider ${(result?.dividers?.size ?: 0) + 1}"
+                            editingPaddockPlanId = plan.id
+                            addingPaddockDivider = true
+                            paddockStartAnchor = null
+                            paddockRetainedAnchor = null
+                            movingPaddockStart = null
+                            paddockDraftResult = null
+                            showPaddockPlanDialog = false
+                            showPaddockModeDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Add Divider") }
+                    if (privateWaypoints.isNotEmpty()) {
+                        Text("Connect / Share", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(
+                            "Promote a private waypoint to a shared junction and connect a new divider in one safe save.",
+                            color = Color.LightGray,
+                            fontSize = 11.sp
+                        )
+                        privateWaypoints.forEachIndexed { index, waypoint ->
+                            OutlinedButton(
+                                onClick = {
+                                    connectingPaddockWaypointId = waypoint.id
+                                    paddockNameInput = "Divider ${(result?.dividers?.size ?: 0) + 1}"
+                                    editingPaddockPlanId = plan.id
+                                    addingPaddockDivider = true
+                                    paddockCustomMode = true
+                                    paddockCustomPoints.clear()
+                                    paddockCustomPoints += PaddockNodeDraft(
+                                        existingNodeId = waypoint.id,
+                                        nodeKind = PaddockPlanNodeKind.INTERIOR_JUNCTION,
+                                        latitude = waypoint.latitude,
+                                        longitude = waypoint.longitude
+                                    )
+                                    paddockStartAnchor = null
+                                    paddockDraftResult = null
+                                    showPaddockPlanDialog = false
+                                    interactionState = InteractionState.PADDOCK_SPLIT_PLACEMENT
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Connect waypoint ${index + 1}") }
+                        }
+                    }
+                    planDividers.forEach { divider ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                divider.name + if (divider.archivedAt == null) "" else " (archived)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                TextButton(
+                                    enabled = divider.archivedAt != null || planDividers.count { it.archivedAt == null } > 1,
+                                    onClick = {
+                                        scope.launch {
+                                            runCatching {
+                                                withContext(Dispatchers.IO) {
+                                                    if (divider.archivedAt == null) {
+                                                        paddockPlanDao.archiveDivider(divider.id)
+                                                    } else {
+                                                        paddockPlanDao.reactivateDivider(divider.id)
+                                                    }
+                                                }
+                                            }.onFailure { error ->
+                                                Toast.makeText(context, error.message ?: "Divider change was blocked", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    }
+                                ) { Text(if (divider.archivedAt == null) "Archive" else "Reactivate", fontSize = 10.sp) }
+                                TextButton(onClick = {
+                                    renamingPaddockDivider = divider
+                                    paddockDividerNameInput = divider.name
+                                }) { Text("Rename", fontSize = 10.sp) }
+                                TextButton(
+                                    enabled = divider.archivedAt == null,
+                                    onClick = {
+                                        val nodeById = paddockPlanNodes.associateBy { it.id }
+                                        val points = paddockNodeRefs
+                                            .filter { it.dividerId == divider.id }
+                                            .sortedBy { it.sequence }
+                                            .mapNotNull { ref -> nodeById[ref.nodeId]?.toDraft() }
+                                        if (points.size < 2) {
+                                            Toast.makeText(context, "Divider path is incomplete", Toast.LENGTH_LONG).show()
+                                        } else {
+                                            editingPaddockDividerPoints = divider
+                                            paddockCustomMode = true
+                                            paddockCustomPoints.clear()
+                                            paddockCustomPoints.addAll(points)
+                                            paddockPointEditHistory.clear()
+                                            showPaddockPlanDialog = false
+                                            showPaddockPointEditor = true
+                                        }
+                                    }
+                                ) { Text("Edit Points", fontSize = 10.sp) }
+                                TextButton(onClick = { pendingPaddockDividerDelete = divider }) {
+                                    Text("Delete", color = Color.Red, fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
+                    TextButton(
+                        onClick = { showPaddockPlanDialog = false; showPaddockDeleteDialog = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Delete Blueprint…", color = Color.Red) }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { paddockPlanDao.archive(plan.id) } }
+                                .onSuccess {
+                                    showPaddockPlanDialog = false
+                                    Toast.makeText(context, "Paddock plan archived", Toast.LENGTH_SHORT).show()
+                                }
+                                .onFailure { error ->
+                                    Toast.makeText(context, error.message ?: "Could not archive plan", Toast.LENGTH_LONG).show()
+                                }
+                        }
+                    }
+                ) { Text("Archive", color = Color.Red) }
+            },
+            dismissButton = { TextButton(onClick = { showPaddockPlanDialog = false }) { Text("Close") } }
+        )
+    }
+
+    renamingPaddockRegionKey?.let { regionKey ->
+        val plan = selectedPaddockPlan
+        if (plan != null) {
+            AlertDialog(
+                onDismissRequest = { renamingPaddockRegionKey = null },
+                title = { Text("Rename Planning Region") },
+                text = {
+                    OutlinedTextField(
+                        value = paddockRegionLabelInput,
+                        onValueChange = { paddockRegionLabelInput = it },
+                        label = { Text("Region label") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        enabled = paddockRegionLabelInput.isNotBlank(),
+                        onClick = {
+                            scope.launch {
+                                runCatching {
+                                    withContext(Dispatchers.IO) {
+                                        paddockPlanDao.renameRegionLabel(plan.id, regionKey, paddockRegionLabelInput)
+                                    }
+                                }.onSuccess { renamingPaddockRegionKey = null }
+                                    .onFailure { error ->
+                                        Toast.makeText(context, error.message ?: "Could not rename region", Toast.LENGTH_LONG).show()
+                                    }
+                            }
+                        }
+                    ) { Text("Save") }
+                },
+                dismissButton = { TextButton(onClick = { renamingPaddockRegionKey = null }) { Text("Cancel") } }
+            )
+        }
+    }
+
+    editingPaddockDividerPoints?.let { divider ->
+        if (showPaddockPointEditor) {
+            AlertDialog(
+                onDismissRequest = { },
+                title = { Text("Edit ${divider.name}") },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("Changes stay in memory until Save. The complete plan must remain valid.", fontSize = 12.sp)
+                        paddockCustomPoints.forEachIndexed { index, point ->
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(
+                                    "Point ${index + 1}: ${point.nodeKind.name.lowercase().replace('_', ' ')}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    TextButton(onClick = {
+                                        paddockPointEditHistory += paddockCustomPoints.toList()
+                                        movingPaddockDraftPointIndex = index
+                                        showPaddockPointEditor = false
+                                        interactionState = InteractionState.PADDOCK_SPLIT_PLACEMENT
+                                    }) { Text("Move", fontSize = 10.sp) }
+                                    if (index < paddockCustomPoints.lastIndex) {
+                                        TextButton(onClick = {
+                                            paddockPointEditHistory += paddockCustomPoints.toList()
+                                            insertingPaddockDraftPointIndex = index + 1
+                                            showPaddockPointEditor = false
+                                            interactionState = InteractionState.PADDOCK_SPLIT_PLACEMENT
+                                        }) { Text("Add After", fontSize = 10.sp) }
+                                    }
+                                    TextButton(
+                                        enabled = point.nodeKind == PaddockPlanNodeKind.INTERIOR_WAYPOINT &&
+                                            paddockCustomPoints.size > 2,
+                                        onClick = {
+                                            paddockPointEditHistory += paddockCustomPoints.toList()
+                                            paddockCustomPoints.removeAt(index)
+                                        }
+                                    ) { Text("Remove", fontSize = 10.sp) }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        val points = paddockCustomPoints.toList()
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    paddockPlanDao.replaceDividerPath(divider.id, points)
+                                }
+                            }.onSuccess {
+                                showPaddockPointEditor = false
+                                editingPaddockDividerPoints = null
+                                paddockPointEditHistory.clear()
+                                paddockCustomPoints.clear()
+                                paddockCustomMode = false
+                                showPaddockPlanDialog = true
+                                Toast.makeText(context, "Divider points saved", Toast.LENGTH_SHORT).show()
+                            }.onFailure { error ->
+                                Toast.makeText(context, error.message ?: "Edited divider is not valid", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }) { Text("Save") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(
+                            enabled = paddockPointEditHistory.isNotEmpty(),
+                            onClick = {
+                                if (paddockPointEditHistory.isNotEmpty()) {
+                                    val snapshot = paddockPointEditHistory.removeAt(paddockPointEditHistory.lastIndex)
+                                    paddockCustomPoints.clear()
+                                    paddockCustomPoints.addAll(snapshot)
+                                }
+                            }
+                        ) { Text("Undo") }
+                        TextButton(onClick = {
+                            showPaddockPointEditor = false
+                            editingPaddockDividerPoints = null
+                            paddockPointEditHistory.clear()
+                            paddockCustomPoints.clear()
+                            paddockCustomMode = false
+                            showPaddockPlanDialog = true
+                        }) { Text("Cancel") }
+                    }
+                }
+            )
+        }
+    }
+
+    renamingPaddockDivider?.let { divider ->
+        AlertDialog(
+            onDismissRequest = { renamingPaddockDivider = null },
+            title = { Text("Rename Divider") },
+            text = {
+                OutlinedTextField(
+                    value = paddockDividerNameInput,
+                    onValueChange = { paddockDividerNameInput = it },
+                    label = { Text("Divider name") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = paddockDividerNameInput.isNotBlank(),
+                    onClick = {
+                        scope.launch {
+                            runCatching {
+                                withContext(Dispatchers.IO) {
+                                    paddockPlanDao.renameDivider(divider.id, paddockDividerNameInput)
+                                }
+                            }.onSuccess { renamingPaddockDivider = null }
+                                .onFailure { error ->
+                                    Toast.makeText(context, error.message ?: "Could not rename divider", Toast.LENGTH_LONG).show()
+                                }
+                        }
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { renamingPaddockDivider = null }) { Text("Cancel") } }
+        )
+    }
+
+    pendingPaddockDividerDelete?.let { divider ->
+        AlertDialog(
+            onDismissRequest = { pendingPaddockDividerDelete = null },
+            title = { Text("Delete Divider?") },
+            text = {
+                Text(
+                    "Delete ${divider.name} permanently? Shared nodes used by other dividers remain. " +
+                        "The operation is blocked if the remaining active plan would be invalid."
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+                    onClick = {
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { paddockPlanDao.deleteDivider(divider.id) } }
+                                .onSuccess { pendingPaddockDividerDelete = null }
+                                .onFailure { error ->
+                                    Toast.makeText(context, error.message ?: "Divider deletion was blocked", Toast.LENGTH_LONG).show()
+                                }
+                        }
+                    }
+                ) { Text("Delete Permanently") }
+            },
+            dismissButton = { TextButton(onClick = { pendingPaddockDividerDelete = null }) { Text("Keep Divider") } }
+        )
+    }
+
+    if (showPaddockSaveDialog && paddockDraftResult != null && selectedPasture != null) {
+        val result = requireNotNull(paddockDraftResult)
+        AlertDialog(
+            onDismissRequest = { showPaddockSaveDialog = false },
+            title = {
+                Text(
+                    when {
+                        editingPaddockPlanId == null -> "Save Polystrand Plan"
+                        addingPaddockDivider -> "Add Polystrand Divider"
+                        else -> "Update Polystrand Plan"
+                    }
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = paddockNameInput,
+                        onValueChange = { paddockNameInput = it },
+                        label = { Text(if (addingPaddockDivider) "Divider name" else "Plan name") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (!addingPaddockDivider) {
+                        OutlinedTextField(
+                            value = paddockSideAInput,
+                            onValueChange = { paddockSideAInput = it },
+                            label = { Text(String.format(Locale.US, "Region A (%.1f ac)", result.sideAAcres)) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = paddockSideBInput,
+                            onValueChange = { paddockSideBInput = it },
+                            label = { Text(String.format(Locale.US, "Region B (%.1f ac)", result.sideBAcres)) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Text(
+                        "Planning aid only: the suggested line is not surveyed or guaranteed equal. " +
+                            "Review the mapped acreage estimates before saving. This does not permanently split the pasture.",
+                        color = Color(0xFFFFB74D),
+                        fontSize = 12.sp
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val pastureId = selectedPasture.pasture.id
+                    val planId = editingPaddockPlanId
+                    scope.launch {
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                if (planId == null) {
+                                    paddockPlanDao.create(
+                                        pastureId,
+                                        paddockNameInput,
+                                        paddockSideAInput,
+                                        paddockSideBInput,
+                                        result.start,
+                                        result.end
+                                    )
+                                } else if (addingPaddockDivider) {
+                                    paddockPlanDao.addStraightDivider(
+                                        planId,
+                                        paddockNameInput,
+                                        result.start,
+                                        result.end
+                                    )
+                                } else {
+                                    paddockPlanDao.update(
+                                        planId,
+                                        paddockNameInput,
+                                        paddockSideAInput,
+                                        paddockSideBInput,
+                                        result.start,
+                                        result.end
+                                    )
+                                }
+                            }
+                        }.onSuccess {
+                            showPaddockSaveDialog = false
+                            paddockStartAnchor = null
+                            paddockRetainedAnchor = null
+                            movingPaddockStart = null
+                            paddockDraftResult = null
+                            editingPaddockPlanId = null
+                            addingPaddockDivider = false
+                            interactionState = InteractionState.ORDINARY
+                            Toast.makeText(context, "Paddock plan saved", Toast.LENGTH_SHORT).show()
+                        }.onFailure { error ->
+                            Toast.makeText(context, error.message ?: "Could not save paddock plan", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showPaddockSaveDialog = false }) { Text("Back") } }
+        )
+    }
+
+    if (showPaddockDeleteDialog && selectedPaddockPlan != null) {
+        val plan = selectedPaddockPlan
+        AlertDialog(
+            onDismissRequest = { showPaddockDeleteDialog = false },
+            title = { Text("Delete Paddock Blueprint?") },
+            text = {
+                Text(
+                    "Deleting ${plan.name} permanently discards the reusable split line and labels. " +
+                        "Archive is recommended if you may use or permanently promote this plan later."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { paddockPlanDao.delete(plan.id) } }
+                                .onSuccess {
+                                    showPaddockDeleteDialog = false
+                                    Toast.makeText(context, "Paddock blueprint deleted", Toast.LENGTH_SHORT).show()
+                                }
+                                .onFailure { error ->
+                                    Toast.makeText(context, error.message ?: "Could not delete plan", Toast.LENGTH_LONG).show()
+                                }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F))
+                ) { Text("Delete Permanently") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPaddockDeleteDialog = false; showPaddockPlanDialog = true }) {
+                    Text("Keep Plan")
+                }
+            }
+        )
     }
 
     if (showHerdManagerDialog) {
@@ -1613,6 +3345,14 @@ fun MapScreen(
                         onClick = { herdBeingEdited = null; showHerdCreateEditDialog = true },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("+ Create New Herd") }
+                    OutlinedButton(
+                        onClick = {
+                            showContextHint("grazing_circuit")
+                            showHerdManagerDialog = false
+                            showCircuitManagerDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Manage Grazing Circuits") }
                     Spacer(Modifier.width(8.dp))
                     if (displayedHerds.isEmpty()) {
                         Text("No active herds in this view.", color = Color.Gray)
@@ -1648,6 +3388,99 @@ fun MapScreen(
             confirmButton = {
                 TextButton(onClick = { showHerdManagerDialog = false; herdManagerPastureFilterId = null }) { Text("Close") }
             }
+        )
+    }
+
+    if (showCircuitManagerDialog) {
+        GrazingCircuitManagerDialog(
+            circuits = grazingCircuits,
+            memberships = circuitPastures,
+            pastures = pastures,
+            onCreate = {
+                editingCircuitId = null
+                showCircuitEditorDialog = true
+            },
+            onEdit = { circuitId ->
+                editingCircuitId = circuitId
+                showCircuitEditorDialog = true
+            },
+            onArchive = { circuitId ->
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { database.grazingCircuitDao().archiveCircuit(circuitId) }
+                    } catch (error: Exception) {
+                        Toast.makeText(context, error.message ?: "Could not archive circuit", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onClose = { showCircuitManagerDialog = false }
+        )
+    }
+
+    if (showCircuitEditorDialog) {
+        val editingCircuit = grazingCircuits.firstOrNull { it.id == editingCircuitId }
+        GrazingCircuitEditorDialog(
+            circuit = editingCircuit,
+            memberships = circuitPastures.filter { it.circuitId == editingCircuitId },
+            roles = circuitRoles.filter { it.circuitId == editingCircuitId },
+            pastures = pastures,
+            onDismiss = { showCircuitEditorDialog = false },
+            onSave = { name, notes, drafts ->
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            if (editingCircuit == null) {
+                                database.grazingCircuitDao().createCircuit(name, notes, drafts)
+                            } else {
+                                database.grazingCircuitDao().updateCircuit(editingCircuit.id, name, notes, drafts)
+                            }
+                        }
+                        showCircuitEditorDialog = false
+                    } catch (error: Exception) {
+                        Toast.makeText(context, error.message ?: "Could not save circuit", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        )
+    }
+
+    if (showAssignCircuitDialog && selectedHerd != null) {
+        HerdCircuitAssignmentDialog(
+            herd = selectedHerd,
+            circuits = grazingCircuits,
+            assignedCircuitId = herdCircuitAssignments.firstOrNull { it.herdId == selectedHerd.id }?.circuitId,
+            onDismiss = { showAssignCircuitDialog = false },
+            onAssign = { circuitId ->
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            database.grazingCircuitDao().assignHerd(selectedHerd.id, circuitId)
+                        }
+                        showAssignCircuitDialog = false
+                    } catch (error: Exception) {
+                        Toast.makeText(context, error.message ?: "Could not assign circuit", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        )
+    }
+
+    if (showForageObservationDialog && selectedPasture != null && selectedPastureMetrics != null) {
+        ForageObservationDialog(
+            pastureName = selectedPasture.pasture.name,
+            acreage = selectedPastureMetrics.totalAcreage,
+            onDismiss = { showForageObservationDialog = false },
+            onSave = { observation ->
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { database.forageObservationDao().record(observation) }
+                        showForageObservationDialog = false
+                    } catch (error: Exception) {
+                        Toast.makeText(context, error.message ?: "Could not record forage", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            pastureId = selectedPasture.pasture.id
         )
     }
 
@@ -2867,6 +4700,15 @@ fun MapScreen(
                             displayPreferencesRepository.saveHerdBadgesEnabled(enabled)
                         }
                     )
+                    MapLayerToggle(
+                        label = "Field Records",
+                        description = "Show the seven offline Field Ledger marker types.",
+                        checked = displayPreferences.fieldRecordsEnabled,
+                        onCheckedChange = { enabled ->
+                            displayPreferences = displayPreferences.copy(fieldRecordsEnabled = enabled)
+                            displayPreferencesRepository.saveFieldRecordsEnabled(enabled)
+                        }
+                    )
                     if (focusedHerd != null) {
                         OutlinedButton(
                             onClick = {
@@ -2976,6 +4818,9 @@ private fun applyLayerVisibility(
         ).forEach { layerId ->
             style.getLayer(layerId)?.setProperties(visibility(herdVisibility))
         }
+        val fieldVisibility = if (preferences.fieldRecordsEnabled) Property.VISIBLE else Property.NONE
+        style.getLayer(MapConfig.LAYER_FIELD_RECORDS)?.setProperties(visibility(fieldVisibility))
+        style.getLayer(MapConfig.LAYER_FIELD_RECORD_LABELS)?.setProperties(visibility(fieldVisibility))
     }
 }
 
@@ -3024,6 +4869,7 @@ private fun MapStatusAndModeControls(
                                     interactionState == InteractionState.WATER_MOVING -> Color(0xFF00E5FF)
                                 interactionState == InteractionState.GATE_PLACEMENT ||
                                     interactionState == InteractionState.GATE_MOVING -> Color(0xFFFF9100)
+                                interactionState == InteractionState.PADDOCK_SPLIT_PLACEMENT -> Color(0xFF00BCD4)
                                 focusedHerdColorHex != null -> Color(
                                     android.graphics.Color.parseColor(focusedHerdColorHex)
                                 )
@@ -3039,12 +4885,19 @@ private fun MapStatusAndModeControls(
                     Text(
                         when {
                             hasLoadError -> "Imagery load issue"
+                            isMapRendering && interactionState == InteractionState.ORDINARY ->
+                                if (activeMode == ActiveMapMode.LABELED) {
+                                    "Loading labeled map • z$zoom"
+                                } else {
+                                    "Loading aerial imagery • z$zoom"
+                                }
                             interactionState == InteractionState.PASTURE_DRAWING -> "Tap fence corners • z$zoom"
                             interactionState == InteractionState.PASTURE_EDITING -> "Edit boundary • z$zoom"
                             interactionState == InteractionState.WATER_PLACEMENT -> "Tap pasture to place • z$zoom"
                             interactionState == InteractionState.WATER_MOVING -> "Move water • z$zoom"
                             interactionState == InteractionState.GATE_PLACEMENT -> "Tap fence for gate • z$zoom"
                             interactionState == InteractionState.GATE_MOVING -> "Tap fence to move gate • z$zoom"
+                            interactionState == InteractionState.PADDOCK_SPLIT_PLACEMENT -> "Place paddock endpoints • z$zoom"
                             focusedHerdName != null -> "$focusedHerdName • z$zoom"
                             activeMode == ActiveMapMode.LABELED -> "USGS Labeled • z$zoom"
                             currentZoom >= MapConfig.DETAIL_TRANSITION_ZOOM -> "USDA Detail • z$zoom"
@@ -3256,6 +5109,36 @@ private fun BoxScope.BottomInstruction(text: String, action: String, onAction: (
 }
 
 @Composable
+private fun BoxScope.PaddockPlacementControls(
+    text: String,
+    canUndo: Boolean,
+    onUndo: () -> Unit,
+    onCancel: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .padding(start = 24.dp, end = 24.dp, bottom = 56.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = Color.Black.copy(alpha = 0.88f)
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+            Text(text, color = Color.White, fontSize = 12.sp)
+            Text(
+                "Temporary plan only—this does not change the pasture boundary.",
+                color = Color(0xFFFFB74D),
+                fontSize = 10.sp
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onUndo, enabled = canUndo) { Text("Undo") }
+                TextButton(onClick = onCancel) { Text("Cancel") }
+            }
+        }
+    }
+}
+
+@Composable
 private fun BoxScope.WaterInspectionCard(
     point: WaterPointEntity,
     assignedPastureCount: Int,
@@ -3382,12 +5265,489 @@ private fun BoxScope.WaterMoveControls(
 }
 
 @Composable
+private fun GrazingCircuitManagerDialog(
+    circuits: List<GrazingCircuitEntity>,
+    memberships: List<GrazingCircuitPastureEntity>,
+    pastures: List<PastureWithVertices>,
+    onCreate: () -> Unit,
+    onEdit: (Long) -> Unit,
+    onArchive: (Long) -> Unit,
+    onClose: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Grazing Circuits") },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "A Grazing Circuit groups pastures for planning. It does not move the herd.",
+                    color = Color.Gray,
+                    fontSize = 12.sp
+                )
+                Button(onClick = onCreate, modifier = Modifier.fillMaxWidth()) { Text("Create Circuit") }
+                if (circuits.isEmpty()) {
+                    Text("No Grazing Circuits yet.", color = Color.Gray)
+                } else {
+                    LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                        items(circuits) { circuit ->
+                            val memberNames = memberships
+                                .filter { it.circuitId == circuit.id }
+                                .sortedBy { it.sequence }
+                                .mapNotNull { member ->
+                                    pastures.firstOrNull { it.pasture.id == member.pastureId }?.pasture?.name
+                                }
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                                    .clickable { onEdit(circuit.id) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF252525)
+                            ) {
+                                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(circuit.name, color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            "${memberNames.size} pastures • ${memberNames.joinToString(" → ")}",
+                                            color = Color.LightGray,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    TextButton(onClick = { onArchive(circuit.id) }) {
+                                        Text("Archive", color = Color(0xFFFF6B6B), fontSize = 10.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } }
+    )
+}
+
+@Composable
+private fun GrazingCircuitEditorDialog(
+    circuit: GrazingCircuitEntity?,
+    memberships: List<GrazingCircuitPastureEntity>,
+    roles: List<GrazingCircuitPastureRoleEntity>,
+    pastures: List<PastureWithVertices>,
+    onDismiss: () -> Unit,
+    onSave: (String, String, List<GrazingCircuitPastureDraft>) -> Unit
+) {
+    var name by remember(circuit?.id) { mutableStateOf(circuit?.name.orEmpty()) }
+    var notes by remember(circuit?.id) { mutableStateOf(circuit?.notes.orEmpty()) }
+    val selectedIds = remember(circuit?.id) {
+        mutableStateListOf<Long>().apply {
+            addAll(memberships.sortedBy { it.sequence }.map { it.pastureId })
+        }
+    }
+    val roleSelections = remember(circuit?.id) {
+        mutableStateMapOf<Long, Set<SeasonalPastureRole>>().apply {
+            roles.groupBy { it.pastureId }.forEach { (pastureId, rows) ->
+                put(pastureId, rows.map { it.role }.toSet())
+            }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (circuit == null) "Create Circuit" else "Edit Grazing Circuit") },
+        text = {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
+                item {
+                    Text(
+                        "Seasonal roles describe intended use and do not determine forage readiness.",
+                        color = Color.Gray,
+                        fontSize = 11.sp
+                    )
+                    OutlinedTextField(name, { name = it }, label = { Text("Circuit name") }, singleLine = true)
+                    OutlinedTextField(notes, { notes = it }, label = { Text("Notes (optional)") })
+                    Text("Pastures and planning order", fontWeight = FontWeight.Bold)
+                }
+                items(pastures) { pasture ->
+                    val pastureId = pasture.pasture.id
+                    val selected = pastureId in selectedIds
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (selected) Color(0xFF263238) else Color.Transparent
+                    ) {
+                        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = selected,
+                                    onCheckedChange = { checked ->
+                                        if (checked) selectedIds.add(pastureId) else {
+                                            selectedIds.remove(pastureId)
+                                            roleSelections.remove(pastureId)
+                                        }
+                                    }
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(pasture.pasture.name, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        String.format(Locale.US, "%.1f mapped acres", AcreageCalculator.calculateAcres(pasture.orderedCoordinates())),
+                                        color = Color.Gray,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                                if (selected) {
+                                    val index = selectedIds.indexOf(pastureId)
+                                    TextButton(
+                                        enabled = index > 0,
+                                        onClick = {
+                                            selectedIds.removeAt(index)
+                                            selectedIds.add(index - 1, pastureId)
+                                        }
+                                    ) { Text("Up") }
+                                    TextButton(
+                                        enabled = index >= 0 && index < selectedIds.lastIndex,
+                                        onClick = {
+                                            selectedIds.removeAt(index)
+                                            selectedIds.add(index + 1, pastureId)
+                                        }
+                                    ) { Text("Down") }
+                                }
+                            }
+                            if (selected) {
+                                SeasonalPastureRole.entries.forEach { role ->
+                                    val checked = role in roleSelections[pastureId].orEmpty()
+                                    FilterChip(
+                                        selected = checked,
+                                        onClick = {
+                                            val current = roleSelections[pastureId].orEmpty()
+                                            roleSelections[pastureId] = if (checked) current - role else current + role
+                                        },
+                                        label = { Text(role.displayLabel(), fontSize = 10.sp) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = name.isNotBlank() && selectedIds.isNotEmpty(),
+                onClick = {
+                    onSave(
+                        name,
+                        notes,
+                        selectedIds.map { pastureId ->
+                            GrazingCircuitPastureDraft(pastureId, roleSelections[pastureId].orEmpty())
+                        }
+                    )
+                }
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun HerdCircuitAssignmentDialog(
+    herd: HerdEntity,
+    circuits: List<GrazingCircuitEntity>,
+    assignedCircuitId: Long?,
+    onDismiss: () -> Unit,
+    onAssign: (Long?) -> Unit
+) {
+    var selectedId by remember(herd.id, assignedCircuitId) { mutableStateOf(assignedCircuitId) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Assign Circuit — ${herd.name}") },
+        text = {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                item {
+                    Text(
+                        "A Grazing Circuit groups pastures for planning. It does not move the herd.",
+                        color = Color.Gray,
+                        fontSize = 11.sp
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selectedId == null, { selectedId = null })
+                        Text("No Circuit")
+                    }
+                }
+                items(circuits) { circuit ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selectedId == circuit.id, { selectedId = circuit.id })
+                        Text(circuit.name)
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = { onAssign(selectedId) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun ForageObservationDialog(
+    pastureId: Long,
+    pastureName: String,
+    acreage: Double,
+    onDismiss: () -> Unit,
+    onSave: (PastureForageObservationEntity) -> Unit
+) {
+    var heightText by remember(pastureId) { mutableStateOf("8") }
+    var sampleCountText by remember(pastureId) { mutableStateOf("5") }
+    var residualText by remember(pastureId) { mutableStateOf("3") }
+    var customLowText by remember(pastureId) { mutableStateOf("") }
+    var customHighText by remember(pastureId) { mutableStateOf("") }
+    var standType by remember(pastureId) { mutableStateOf(ForageStandType.TALL_FESCUE_CLOVER) }
+    var condition by remember(pastureId) { mutableStateOf(ForageStandCondition.GOOD) }
+    var notes by remember(pastureId) { mutableStateOf("") }
+    val height = heightText.toDoubleOrNull()
+    val sampleCount = sampleCountText.toIntOrNull()
+    val residual = residualText.toDoubleOrNull()
+    val calibration = if (standType == ForageStandType.OTHER_CUSTOM) {
+        val low = customLowText.toDoubleOrNull()
+        val high = customHighText.toDoubleOrNull()
+        if (low != null && high != null && low > 0 && high >= low) {
+            com.sagewire.rangewater.data.ForageCalibrationRange(low, high)
+        } else null
+    } else {
+        ForageCalculator.ohioCalibration(standType, condition)
+    }
+    val estimate = if (height != null && height > 0 && residual != null && residual >= 0 && acreage > 0 && calibration != null) {
+        ForageCalculator.estimate(height, residual, calibration, acreage)
+    } else null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Record Forage — $pastureName") },
+        text = {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
+                item {
+                    Text("Measure representative undisturbed points with the grazing stick.", color = Color.Gray, fontSize = 11.sp)
+                    OutlinedTextField(heightText, { heightText = it }, label = { Text("Average height (inches)") }, singleLine = true)
+                    OutlinedTextField(sampleCountText, { sampleCountText = it }, label = { Text("Number of samples") }, singleLine = true)
+                    Text("Stand type", fontWeight = FontWeight.Bold)
+                    ForageStandType.entries.forEach { type ->
+                        FilterChip(
+                            selected = standType == type,
+                            onClick = { standType = type },
+                            label = { Text(type.displayLabel(), fontSize = 10.sp) }
+                        )
+                    }
+                    Text("Stand condition", fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ForageStandCondition.entries.forEach { value ->
+                            FilterChip(
+                                selected = condition == value,
+                                onClick = { condition = value },
+                                label = { Text(value.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(residualText, { residualText = it }, label = { Text("Residual retained (inches)") }, singleLine = true)
+                    if (standType == ForageStandType.OTHER_CUSTOM) {
+                        OutlinedTextField(customLowText, { customLowText = it }, label = { Text("Custom low lb DM/acre/in") }, singleLine = true)
+                        OutlinedTextField(customHighText, { customHighText = it }, label = { Text("Custom high lb DM/acre/in") }, singleLine = true)
+                    } else if (calibration != null) {
+                        Text(
+                            "Ohio USDA-NRCS/GLCI calibration: ${calibration.low.toInt()}–${calibration.high.toInt()} lb DM/acre/in",
+                            color = Color(0xFFFFD54F),
+                            fontSize = 11.sp
+                        )
+                    }
+                    Text(String.format(Locale.US, "Mapped acreage snapshot: %.1f acres", acreage), fontSize = 11.sp)
+                    estimate?.let {
+                        Text("Estimated available dry matter", fontWeight = FontWeight.Bold)
+                        Text(
+                            String.format(
+                                Locale.US,
+                                "max(%.1f − %.1f, 0) × %d–%d = %.0f–%.0f lb DM/acre",
+                                height,
+                                residual,
+                                requireNotNull(calibration).low.toInt(),
+                                requireNotNull(calibration).high.toInt(),
+                                it.availableDmLowLbsPerAcre,
+                                it.availableDmHighLbsPerAcre
+                            ),
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            String.format(
+                                Locale.US,
+                                "Mapped-area estimate: %.0f–%.0f lb (%.1f–%.1f tons)",
+                                it.mappedStockpileLowLbs,
+                                it.mappedStockpileHighLbs,
+                                it.mappedStockpileLowTons,
+                                it.mappedStockpileHighTons
+                            ),
+                            color = Color(0xFF81C784),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Text(
+                        "Estimate uses mapped pasture acres. Unmapped roads, woods, ponds, and other ungrazable areas are not automatically removed.",
+                        color = Color.Gray,
+                        fontSize = 10.sp
+                    )
+                    OutlinedTextField(notes, { notes = it }, label = { Text("Notes (optional)") })
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = height != null && height > 0 && sampleCount != null && sampleCount > 0 &&
+                    residual != null && residual >= 0 && acreage > 0 && calibration != null,
+                onClick = {
+                    onSave(
+                        PastureForageObservationEntity(
+                            pastureId = pastureId,
+                            observedAt = System.currentTimeMillis(),
+                            averageHeightInches = requireNotNull(height),
+                            sampleCount = requireNotNull(sampleCount),
+                            forageStandType = standType,
+                            standCondition = condition,
+                            residualHeightInches = requireNotNull(residual),
+                            dmPerAcreInchLow = requireNotNull(calibration).low,
+                            dmPerAcreInchHigh = requireNotNull(calibration).high,
+                            calibrationSource = if (standType == ForageStandType.OTHER_CUSTOM) {
+                                ForageCalibrationSource.CUSTOM_OPERATOR_VALUE
+                            } else {
+                                ForageCalibrationSource.OHIO_NRCS_GLCI_GRAZING_STICK
+                            },
+                            acreageSnapshot = acreage,
+                            notes = notes
+                        )
+                    )
+                }
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+private fun SeasonalPastureRole.displayLabel(): String = when (this) {
+    SeasonalPastureRole.WINTER -> "Winter"
+    SeasonalPastureRole.CALVING -> "Calving"
+    SeasonalPastureRole.ROTATION -> "Rotation"
+    SeasonalPastureRole.STOCKPILED_WINTER -> "Stockpiled Winter Grazing"
+}
+
+private fun ForageStandType.displayLabel(): String = when (this) {
+    ForageStandType.PERENNIAL_RYEGRASS_CLOVER -> "Perennial ryegrass & clover"
+    ForageStandType.TALL_FESCUE_NITROGEN -> "Tall fescue & nitrogen"
+    ForageStandType.TALL_FESCUE_CLOVER -> "Tall fescue & clover"
+    ForageStandType.OTHER_CUSTOM -> "Other / Custom"
+}
+
+@Composable
+private fun BoxScope.GuidanceBanner(message: String, onDismiss: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 112.dp)
+            .clickable(onClick = onDismiss),
+        shape = RoundedCornerShape(14.dp),
+        color = Color.Black.copy(alpha = 0.88f),
+        tonalElevation = 6.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(message, modifier = Modifier.weight(1f), color = Color.White, fontSize = 12.sp)
+            Text("×", color = Color.LightGray, fontSize = 18.sp)
+        }
+    }
+}
+
+@Composable
+private fun RangeWaterHelpDialog(
+    preferences: HelpPreferences,
+    selectedSection: FieldGuideSection?,
+    onSelectSection: (FieldGuideSection?) -> Unit,
+    onFieldTipsChanged: (Boolean) -> Unit,
+    onContextualHintsChanged: (Boolean) -> Unit,
+    onReplayWelcome: () -> Unit,
+    onResetHints: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(selectedSection?.title ?: "Help & Field Guide") },
+        text = {
+            if (selectedSection != null) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(selectedSection.body)
+                    OutlinedButton(onClick = { onSelectSection(null) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Back to Field Guide")
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    item {
+                        Text(
+                            "RangeWater keeps ranch records on this device and provides planning estimates—not surveys, proof of access, or feeding recommendations.",
+                            color = Color(0xFFFFB74D),
+                            fontSize = 12.sp
+                        )
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                            Text("Brief field tips")
+                            Switch(checked = preferences.fieldTipsEnabled, onCheckedChange = onFieldTipsChanged)
+                        }
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                            Text("One-time contextual hints")
+                            Switch(
+                                checked = preferences.contextualHintsEnabled,
+                                onCheckedChange = onContextualHintsChanged
+                            )
+                        }
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = onReplayWelcome, modifier = Modifier.weight(1f)) {
+                                Text("Replay Welcome", fontSize = 11.sp)
+                            }
+                            OutlinedButton(onClick = onResetHints, modifier = Modifier.weight(1f)) {
+                                Text("Reset Hints", fontSize = 11.sp)
+                            }
+                        }
+                    }
+                    item { Text("Field Guide", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+                    items(RangeWaterHelpContent.fieldGuide) { section ->
+                        OutlinedButton(
+                            onClick = { onSelectSection(section) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(section.title, modifier = Modifier.fillMaxWidth()) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+@Composable
 private fun BoxScope.PastureInspectionCard(
     pasture: PastureWithVertices,
     metrics: PastureCoverageMetrics,
+    restStatus: PastureRestStatus?,
+    latestForageObservation: PastureForageObservationEntity?,
+    isStockpiledWinter: Boolean,
+    paddockPlan: PaddockPlanEntity?,
+    paddockResult: PolystrandPlanResult?,
     onClose: () -> Unit,
     onAddGate: () -> Unit,
     onEditDetails: () -> Unit,
+    onRecordForage: () -> Unit,
+    onPaddockPlan: () -> Unit,
     onEditBoundary: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -3414,6 +5774,46 @@ private fun BoxScope.PastureInspectionCard(
             }
             if (pasture.pasture.notes.isNotBlank()) {
                 Text(pasture.pasture.notes, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+            }
+            Text(
+                when (restStatus?.state) {
+                    PastureRestState.OCCUPIED -> "Recorded rest: occupied now"
+                    PastureRestState.RESTING -> "Recorded rest: ${restStatus.daysSinceRecordedDeparture} days since departure"
+                    PastureRestState.NO_RECORDED_DEPARTURE -> "Recorded rest: no completed departure recorded"
+                    null -> "Recorded rest: loading…"
+                },
+                color = Color(0xFFFFD54F),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (restStatus?.state == PastureRestState.RESTING && restStatus.restStartedAt != null) {
+                Text(
+                    "Based on recorded herd movements • departure " +
+                        SimpleDateFormat("MMM d, yyyy", Locale.US).format(Date(restStatus.restStartedAt)),
+                    color = Color.LightGray,
+                    fontSize = 10.sp
+                )
+            } else if (restStatus?.state == PastureRestState.NO_RECORDED_DEPARTURE) {
+                Text(
+                    "Direct edits or unrecorded field moves can make this history incomplete.",
+                    color = Color.Gray,
+                    fontSize = 10.sp
+                )
+            }
+            latestForageObservation?.let { observation ->
+                val estimate = ForageCalculator.estimate(observation)
+                Text(
+                    String.format(
+                        Locale.US,
+                        "%s: %.1f in avg • %.0f–%.0f lb DM/ac available",
+                        if (isStockpiledWinter) "Latest stockpile estimate" else "Latest forage estimate",
+                        observation.averageHeightInches,
+                        estimate.availableDmLowLbsPerAcre,
+                        estimate.availableDmHighLbsPerAcre
+                    ),
+                    color = Color(0xFF81C784),
+                    fontSize = 11.sp
+                )
             }
             Text(
                 if (metrics.assignedWaterCount == 0) {
@@ -3443,6 +5843,31 @@ private fun BoxScope.PastureInspectionCard(
                 acreage = metrics.beyondAcreage,
                 percentage = metrics.beyondPercentage
             )
+            if (paddockPlan != null && paddockResult != null) {
+                Text(
+                    paddockResult.regions.joinToString(" • ") { region ->
+                        String.format(Locale.US, "%s: %.1f ac", region.label, region.acreage)
+                    },
+                    color = Color(0xFF00E5FF),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onPaddockPlan,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        if (paddockPlan == null) "Plan Polystrand" else "Polystrand Plan",
+                        color = Color(0xFF00E5FF),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -3473,6 +5898,12 @@ private fun BoxScope.PastureInspectionCard(
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) {
                     Text("Details", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onRecordForage,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                ) {
+                    Text("Forage", color = Color(0xFF81C784), fontWeight = FontWeight.Bold)
                 }
                 Button(
                     onClick = onDelete,
@@ -3730,6 +6161,7 @@ private fun pushAllOverlays(
     herds: List<HerdEntity>,
     selectedHerdId: Long?,
     focusedPastureId: Long?,
+    focusedPastureIds: Set<Long>,
     focusColorHex: String?,
     activeMovement: CattleMovementEntity?,
     draftVertices: List<PastureCoordinate>,
@@ -3737,7 +6169,14 @@ private fun pushAllOverlays(
     coverageScope: SpatialCoverageScope,
     assignments: Map<Long, List<Long>>,
     sharedJunctionIds: Set<Long>,
-    activeSnappedJunction: FenceJunctionEntity?
+    activeSnappedJunction: FenceJunctionEntity?,
+    resolvedPaddockPlans: List<PolystrandPlanResult>,
+    selectedPaddockPlanId: Long?,
+    paddockStartAnchor: PaddockBoundaryAnchor?,
+    paddockDraftResult: PaddockSplitResult?,
+    paddockCustomPath: List<PastureCoordinate>,
+    fieldRecords: List<FieldRecordEntity>,
+    selectedFieldRecordId: Long?
 ) {
     map?.getStyle { style ->
         style.getSourceAs<GeoJsonSource>(MapConfig.SOURCE_WATER_POINTS)
@@ -3758,7 +6197,8 @@ private fun pushAllOverlays(
                     pastures = pastures,
                     selectedId = selectedPastureId,
                     focusedPastureId = focusedPastureId,
-                    focusColorHex = focusColorHex
+                    focusColorHex = focusColorHex,
+                    focusedPastureIds = focusedPastureIds
                 )
             )
         style.getSourceAs<GeoJsonSource>(MapConfig.SOURCE_PASTURE_LINES)
@@ -3768,7 +6208,8 @@ private fun pushAllOverlays(
                     gates = boundaryGates,
                     selectedId = selectedPastureId,
                     focusedPastureId = focusedPastureId,
-                    focusColorHex = focusColorHex
+                    focusColorHex = focusColorHex,
+                    focusedPastureIds = focusedPastureIds
                 )
             )
         style.getSourceAs<GeoJsonSource>(MapConfig.SOURCE_GATES)
@@ -3794,6 +6235,62 @@ private fun pushAllOverlays(
         }.orEmpty()
         style.getSourceAs<GeoJsonSource>(MapConfig.SOURCE_SNAPPED_JUNCTION)
             ?.setGeoJson(FeatureCollection.fromFeatures(snapFeatures))
+        style.getSourceAs<GeoJsonSource>(MapConfig.SOURCE_PADDOCK_REGIONS)
+            ?.setGeoJson(PolystrandPlanFeatureConverter.regionFeatures(resolvedPaddockPlans, selectedPaddockPlanId))
+        style.getSourceAs<GeoJsonSource>(MapConfig.SOURCE_PADDOCK_LINES)
+            ?.setGeoJson(PolystrandPlanFeatureConverter.lineFeatures(resolvedPaddockPlans, selectedPaddockPlanId))
+        style.getSourceAs<GeoJsonSource>(MapConfig.SOURCE_PADDOCK_DRAFT)
+            ?.setGeoJson(
+                PaddockSplitFeatureConverter.draftFeatures(
+                    paddockStartAnchor,
+                    paddockDraftResult,
+                    paddockCustomPath
+                )
+            )
+        style.getSourceAs<GeoJsonSource>(MapConfig.SOURCE_FIELD_RECORDS)
+            ?.setGeoJson(FieldRecordFeatureConverter.toFeatures(fieldRecords, selectedFieldRecordId))
+    }
+}
+
+private fun PaddockBoundaryAnchor.toNodeDraft() = PaddockNodeDraft(
+    nodeKind = PaddockPlanNodeKind.BOUNDARY_ANCHOR,
+    boundaryJunctionAId = junctionAId,
+    boundaryJunctionBId = junctionBId,
+    boundarySegmentRatio = segmentRatio
+)
+
+private fun com.sagewire.rangewater.data.PaddockPlanNodeEntity.toDraft() = PaddockNodeDraft(
+    existingNodeId = id,
+    nodeKind = nodeKind,
+    boundaryJunctionAId = boundaryJunctionAId,
+    boundaryJunctionBId = boundaryJunctionBId,
+    boundarySegmentRatio = boundarySegmentRatio,
+    latitude = latitude,
+    longitude = longitude
+)
+
+private fun resolvePaddockDraftPath(
+    drafts: List<PaddockNodeDraft>,
+    pasture: PastureWithVertices?
+): List<PastureCoordinate> {
+    if (pasture == null) return emptyList()
+    return drafts.mapNotNull { draft ->
+        when (draft.nodeKind) {
+            PaddockPlanNodeKind.BOUNDARY_ANCHOR -> runCatching {
+                PaddockSplitEngine.resolveAnchor(
+                    pasture,
+                    requireNotNull(draft.boundaryJunctionAId),
+                    requireNotNull(draft.boundaryJunctionBId),
+                    requireNotNull(draft.boundarySegmentRatio)
+                ).coordinate
+            }.getOrNull()
+            PaddockPlanNodeKind.INTERIOR_JUNCTION,
+            PaddockPlanNodeKind.INTERIOR_WAYPOINT -> {
+                val latitude = draft.latitude ?: return@mapNotNull null
+                val longitude = draft.longitude ?: return@mapNotNull null
+                PastureCoordinate(latitude, longitude)
+            }
+        }
     }
 }
 
@@ -3808,6 +6305,20 @@ private fun SnappedGateCandidate.toConnectivity(gate: GateEntity) = GateWithConn
     pastureBName = pastureBName,
     isShared = isShared
 )
+
+private fun screenToleranceMeters(map: MapLibreMap, coordinate: LatLng, radiusPx: Float): Double {
+    val screen = map.projection.toScreenLocation(coordinate)
+    val edge = map.projection.fromScreenLocation(PointF(screen.x + radiusPx, screen.y))
+    val distance = FloatArray(1)
+    Location.distanceBetween(
+        coordinate.latitude,
+        coordinate.longitude,
+        edge.latitude,
+        edge.longitude,
+        distance
+    )
+    return distance[0].toDouble().coerceAtLeast(0.5)
+}
 
 internal fun applyJunctionMovePreview(
     pastures: List<PastureWithVertices>,
@@ -3884,6 +6395,30 @@ private fun queryHerdFeatureAt(map: MapLibreMap, point: PointF): Feature? {
 }
 
 private fun LatLng.toPastureCoordinate() = PastureCoordinate(latitude, longitude)
+
+private fun suggestFieldPasture(
+    coordinate: Pair<Double, Double>,
+    pastures: List<PastureWithVertices>
+): Long? {
+    val matches = pastures.filter { pasture ->
+        val vertices = pasture.vertices.sortedBy { it.sequence }
+        if (vertices.size < 3) return@filter false
+        var inside = false
+        var previous = vertices.last()
+        vertices.forEach { current ->
+            val crosses = (current.latitude > coordinate.first) != (previous.latitude > coordinate.first)
+            if (crosses) {
+                val intersectionLongitude = (previous.longitude - current.longitude) *
+                    (coordinate.first - current.latitude) /
+                    (previous.latitude - current.latitude) + current.longitude
+                if (coordinate.second < intersectionLongitude) inside = !inside
+            }
+            previous = current
+        }
+        inside
+    }
+    return matches.singleOrNull()?.pasture?.id
+}
 
 private fun CameraPosition.toSavedMapCamera() = SavedMapCamera(
     latitude = target?.latitude ?: MapConfig.DEFAULT_LATITUDE,

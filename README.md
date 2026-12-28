@@ -1,9 +1,49 @@
 # RangeWater
-## Grazing Buffers & Water Placement
 
-RangeWater is a native Android planning tool for cattle producers and rotational grazing managers. Draw pastures, place water sources, map gates, and see how water placement affects the portion of a pasture within planned watering distances.
+RangeWater is an offline-capable Android field tool for water placement,
+pasture mapping, herd movement, and seasonal grazing records.
 
-[Google Play](https://play.google.com/store/apps/details?id=com.sagewire.rangewater) · [Builds and checks](https://github.com/voidwalker-sagewire/rangewater-android/actions) · [Master Project Map / CaveCode](RANGEWATER.cavecode.txt)
+## Project truth
+
+Read these files in order before proposing or implementing work:
+
+1. `continuity/RANGEWATER-CONTINUITY-CONTRACT.cavecode`
+   - Ratified Forgekeeper pilot governance contract.
+   - Ratified by Michael on 2026-09-26.
+2. `continuity/RANGEWATER-CURRENT-STATE.cavecode`
+   - Active, mobile-readable pointer to the latest accepted project state.
+3. `RANGEWATER.cavecode.txt`
+   - Preserved master history, accepted decisions, evidence, and recovery context.
+   - Its older 1.1.0 current-state sections are superseded by
+     `continuity/supersessions/RW-FK-SUP-001-LEGACY-MASTER-CURRENT-STATE.cavecode`.
+4. `workorders/`
+   - Ratified transmission contracts and their acceptance records.
+
+The repository and its recorded evidence—not chat memory—are the durable project
+record. Michael is the Project Owner, Lead Architect, and Final Decision Authority.
+
+## Current release checkpoint (December 28, 2026)
+
+- Production remains 1.2.0 / code20 until Play publication is confirmed.
+- 1.3.2 / code24 has passed automated checks, existing internal Play upgrade and owner field acceptance. Public production promotion is explicitly authorized for the existing signed bundle; see the [current-state index](continuity/RANGEWATER-CURRENT-STATE.cavecode), [acceptance](continuity/transitions/RW-FK-TR-017-RANGEWATER-1.3.2-FIELD-ACCEPTED.cavecode) and [authorization](continuity/transitions/RW-FK-TR-018-RANGEWATER-1.3.2-PRODUCTION-AUTHORIZED.cavecode).
+- Exact tested source: `cc296bd39c27226b648555471d14ff951a06aa77`. CI [verification](https://github.com/voidwalker-sagewire/rangewater-android/actions/runs/52094925964), [signed build](https://github.com/voidwalker-sagewire/rangewater-android/actions/runs/52201576110).
+- Source integration preserves current main gateway security pins. Do not deploy the gateway from an older feature branch.
+
+## Forgekeeper boundary
+
+RangeWater is the first CaveCode Forgekeeper pilot. Repository-side continuity
+records belong here. The later Forgekeeper engine will be a separate project and
+must treat this repository as authoritative for RangeWater.
+
+The ratified state ladder is:
+
+`Captured → Proposed → Ratified → Assigned → Implemented → Verified → Field Accepted → Superseded`
+
+Automatic systems may capture candidate memories. Only Michael may ratify project truth.
+
+## Mobile build and field guide
+
+[Google Play](https://play.google.com/store/apps/details?id=com.sagewire.rangewater) · [Builds and checks](https://github.com/voidwalker-sagewire/rangewater-android/actions)
 
 ## What you can do
 
@@ -15,7 +55,7 @@ RangeWater is a native Android planning tool for cattle producers and rotational
 - **Control the map:** switch aerial/labeled imagery, adjust overlay visibility, and focus on a herd's pasture context.
 - **Back up ranch records:** export portable, checksummed `.rangewater` archives and restore them through Android's document picker.
 
-These describe the baseline available in `main`. Later release work is tracked on the branches below.
+These describe existing planning functionality; see the continuity index for the latest release.
 
 ### Understanding the water zones
 
@@ -26,19 +66,6 @@ These describe the baseline available in `main`. Later release work is tracked o
 | Beyond planned coverage | Beyond 1,000 feet | Remaining pasture acreage outside these zones |
 
 The zones are planning geometry, not a guarantee of where cattle will graze. Accessible Coverage uses explicit pasture assignments; it is not terrain-aware animal routing. Terrain and slope constraints are future work in the baseline documented here. Boundary and acreage values are map estimates, not surveyed boundaries.
-
-## Source branches and release status
-
-**Check the branch before building.** As inspected on October 4, 2026, the default branch does not contain the latest numbered development version.
-
-| Branch | Declared version | Version code |
-| --- | --- | --- |
-| [main](https://github.com/voidwalker-sagewire/rangewater-android/tree/main) | 1.0.1 | 18 |
-| [codex/rw-tx-015-sgr](https://github.com/voidwalker-sagewire/rangewater-android/tree/codex/rw-tx-015-sgr) | 1.1.0 | 19 |
-| [codex/rw-tx-016-pmp](https://github.com/voidwalker-sagewire/rangewater-android/tree/codex/rw-tx-016-pmp) | 1.2.0 | 20 |
-| [codex/rw-tx-017-mpo](https://github.com/voidwalker-sagewire/rangewater-android/tree/codex/rw-tx-017-mpo) | 1.3.1 | 22 |
-
-These values were read from each branch's `app/build.gradle.kts`. A version declared in source does not establish Google Play publication, successful CI, or field acceptance. Consult the selected branch's project record and the exact build run for that commit. The CaveCode file on `main` records an older release baseline; do not treat it as a current account of later branches.
 
 ## Built in a mobile Appalachian forge
 
@@ -58,7 +85,7 @@ See the [imagery gateway guide](imagery-gateway/README.md) for its purpose and d
 
 ## Build and test
 
-The following instructions match the inspected `main` branch. Check the build configuration on a different branch before using it.
+The following instructions match the integrated 1.3.2 source. Check the build configuration on a different branch before using it.
 
 ### Requirements
 
@@ -68,7 +95,7 @@ The following instructions match the inspected `main` branch. Check the build co
 - Network access for initial dependency downloads.
 - An Android device or emulator for instrumentation tests.
 
-The committed wrapper selects Gradle 8.11.1. Root build configuration uses Android Gradle Plugin 8.10.1, Kotlin 2.0.21, and KSP 2.0.21-1.0.28. The app targets API 36 and supports Android 7.0 / API 24 or newer.
+The committed wrapper selects Gradle 8.14.9. Root build configuration uses Android Gradle Plugin 8.13.2, Kotlin 2.0.21, and KSP 2.0.21-1.0.28. The app targets API 36 and supports Android 7.0 / API 24 or newer.
 
 From the repository root:
 
@@ -97,7 +124,7 @@ Ordinary local debug builds use the normal Android debug key. CI field builds us
 4. Inspect the checks before downloading **RangeWater-Field-APK** or **RangeWater-Play-AAB**.
 5. Match the artifact to its run, commit, and declared version before installing or submitting it.
 
-The workflow runs gateway tests, JVM tests, Android instrumentation tests, APK/AAB builds, and certificate checks. Its signed build path requires repository signing secrets. A successful build is separate from physical-device acceptance and Play publication.
+The trusted push/manual build workflow runs gateway tests, JVM tests, Android instrumentation tests, APK/AAB builds, and certificate checks. Pull requests use the separate unsigned optimization verification workflow for Android checks. Its signed build path requires repository signing secrets. A successful build is separate from physical-device acceptance and Play publication.
 
 Gateway tests can also run separately with Node.js 22 and npm:
 
