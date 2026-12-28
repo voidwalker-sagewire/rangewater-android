@@ -24,10 +24,10 @@ record. Michael is the Project Owner, Lead Architect, and Final Decision Authori
 
 ## Current release checkpoint (December 28, 2026)
 
-- Production remains 1.2.0 / code20 until Play publication is confirmed.
-- 1.3.2 / code24 has passed automated checks, existing internal Play upgrade and owner field acceptance. Public production promotion is explicitly authorized for the existing signed bundle; see the [current-state index](continuity/RANGEWATER-CURRENT-STATE.cavecode), [acceptance](continuity/transitions/RW-FK-TR-017-RANGEWATER-1.3.2-FIELD-ACCEPTED.cavecode) and [authorization](continuity/transitions/RW-FK-TR-018-RANGEWATER-1.3.2-PRODUCTION-AUTHORIZED.cavecode).
+- Production is **1.3.2 / code24**, published December 28 at 6:40 AM Eastern, 100% rollout across all existing targeted countries. [Publication evidence](continuity/transitions/RW-FK-TR-019-RANGEWATER-1.3.2-PRODUCTION-PUBLISHED.cavecode). Storefront/device propagation may lag console publication.
+- 1.3.2 / code24 has passed automated checks, existing internal Play upgrade and owner field acceptance. The existing signed bundle has been promoted and published; see the [current-state index](continuity/RANGEWATER-CURRENT-STATE.cavecode), [acceptance](continuity/transitions/RW-FK-TR-017-RANGEWATER-1.3.2-FIELD-ACCEPTED.cavecode) and [authorization](continuity/transitions/RW-FK-TR-018-RANGEWATER-1.3.2-PRODUCTION-AUTHORIZED.cavecode).
 - Exact tested source: `cc296bd39c27226b648555471d14ff951a06aa77`. CI [verification](https://github.com/voidwalker-sagewire/rangewater-android/actions/runs/52094925964), [signed build](https://github.com/voidwalker-sagewire/rangewater-android/actions/runs/52201576110).
-- Source integration preserves current main gateway security pins. Do not deploy the gateway from an older feature branch.
+- Source integration and post-merge builds 52285205519 / 52285205538 passed; main gateway security pins are preserved. Do not deploy the gateway from an older feature branch.
 
 ## Forgekeeper boundary
 

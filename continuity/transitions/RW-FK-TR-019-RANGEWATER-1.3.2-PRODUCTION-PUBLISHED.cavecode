@@ -1,0 +1,28 @@
+Record-ID: RW-FK-TR-019
+Project: RangeWater
+Title: RangeWater 1.3.2 production published
+Revision: 1
+State: Field Accepted — Google Play production published
+Authority: Michael, explicit December 28 exact-artifact approval
+Recorded-By: Ash / OpenAI Codex
+Recorded-At: 2026-12-28, publication shown 06:40 America/New_York
+Source-Type: Authenticated Google Play Console; GitHub Actions
+Source-Reference: https://play.google.com/console/u/1/developers/8475990754741731231/app/4974262627382598568/tracks/4698669769126366287/releases/5/details
+Repository: voidwalker-sagewire/rangewater-android
+Branch: main
+Commit: 4a0201d3b6e71de4cdf2ac4cb4c27243660fe88e (verified integration); cc296bd39c27226b648555471d14ff951a06aa77 (original signed app source)
+Scope: Production release 5, 1.3.2/versionCode24, full rollout; existing business trader inheritance with optional Terms URL blank.
+Exclusions: No new artifact upload, feature changes, account changes or imagery Worker deployment. Actual storefront propagation and post-publication device adoption not independently tested.
+Evidence:
+- Published December 28, 2026 at 6:40 AM America/New_York. Play Console release 5 confirms "Available on Google Play", 100% rollout, 1 of 1 existing targeted countries, 18,911 supported devices. Publishing overview confirms "Last published on December 28, 2026", no pending ready changes, managed publishing remains ON. Only approved production code24 and trader declaration were published. Existing internal release 7 bundle reused; no new upload, rebuild for distribution or Worker deployment. Storefront propagation and device update delivery may lag console publication.
+- https://play.google.com/console/u/1/developers/8475990754741731231/app/4974262627382598568/publishing
+- Post-merge https://github.com/voidwalker-sagewire/rangewater-android/actions/runs/52285205519 SUCCESS.
+- Post-merge https://github.com/voidwalker-sagewire/rangewater-android/actions/runs/52285205538 SUCCESS.
+- Both have head 4a0201d3b6e71de4cdf2ac4cb4c27243660fe88e.
+- Signed artifact from run 52201576110, SHA256 d25091a14978e70ee05f674e7fd1fc721184daee46de750f1d96a0105d1dca52, reused from internal release 7.
+- Premerge five-job checks 52283933775 and 52283960701 passed; original candidate DEX matches integrated ordinary optimized DEX.
+- PR #10 merged; PR #11 integrated full feature history while preserving main gateway security pins.
+Predecessor: RW-FK-TR-017 (field acceptance); RW-FK-TR-018 (production authority)
+Successor: None at publication
+Conflict-Status: Earlier pending-review/prod-1.2.0 pointers superseded for current distribution by this record; old history retained. Earlier forage-region product concern remains tracked separately.
+Human-Decision-Needed: None for this completed release.
